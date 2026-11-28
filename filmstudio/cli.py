@@ -54,7 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     s = sous.add_parser("telecharger-modeles", help="télécharge les modèles LTX-2.5 dans ComfyUI")
     s.add_argument("--dossier")
     s.add_argument("--verifier", action="store_true", help="dit seulement s'ils sont déjà tous là (code 0)")
-    s = sous.add_parser("installer-workflow", help="installe le workflow officiel LTX-2.5 (et ses modèles)")
+    s = sous.add_parser("installer-workflow", help="installe un workflow officiel de ComfyUI (et ses modèles)")
+    s.add_argument("--modele", default="ltx", choices=["ltx", "zimage", "klein", "images", "tous"],
+                   help="ltx (vidéos), zimage / klein (images), images (les deux), tous")
     s.add_argument("--dossier")
     s.add_argument("--sans-modeles", action="store_true")
     s.add_argument("--verifier", action="store_true", help="dit seulement s'il est déjà installé (code 0)")
@@ -99,10 +101,14 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(a, "verifier", False):
             if a.commande == "installer-workflow":
                 from . import comfy
-                try:
-                    return 0 if not comfy.charger_workflow(r.comfy_workflow_video).manquants() else 1
-                except comfy.ErreurComfy:
-                    return 1
+                for cle in _cles_modeles(a.modele):
+                    nom = comfy_local.MODELES_OFFICIELS[cle].nom_workflow if cle != "ltx" else r.comfy_workflow_video
+                    try:
+                        if comfy.charger_workflow(nom).manquants():
+                            return 1
+                    except comfy.ErreurComfy:
+                        return 1
+                return 0
             if a.commande == "installer-comfy":
                 return 0 if comfy_local.trouver_installation(dossier) else 1
             racine = comfy_local.dossier_modeles(dossier)
@@ -175,6 +181,10 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if b.problemes else 0
 
 
+def _cles_modeles(choix: str) -> list[str]:
+    return {"images": ["zimage", "klein"], "tous": ["ltx", "zimage", "klein"]}.get(choix, [choix])
+
+
 def _commande_comfy(a, r, dossier) -> int:
     from . import comfy_local
     if a.commande == "installer-comfy":
@@ -189,11 +199,16 @@ def _commande_comfy(a, r, dossier) -> int:
         r.enregistrer()
     elif a.commande == "installer-workflow":
         r.comfy_dossier = str(dossier)
-        wf, remarques = comfy_local.installer_workflow_ltx(r, lambda t: _ecrire(f"  {t}"),
-                                                            modeles=not a.sans_modeles)
-        for rq in remarques:
-            _ecrire(f"  Attention : {rq}")
-        _ecrire(f"  Prêt : les vidéos utiliseront « {wf.nom} ».")
+        for k, cle in enumerate(_cles_modeles(a.modele)):
+            spec = comfy_local.MODELES_OFFICIELS[cle]
+            _ecrire(f"\n>>> {spec.titre}")
+            # pour les images, le premier installé devient le modèle choisi (Z-Image Turbo, le plus rapide)
+            choisir = spec.genre == "video" or not r.comfy_workflow_image or (cle == "zimage")
+            wf, remarques = comfy_local.installer_workflow(r, cle, lambda t: _ecrire(f"  {t}"),
+                                                           modeles=not a.sans_modeles, choisir=choisir)
+            for rq in remarques:
+                _ecrire(f"  Attention : {rq}")
+        _ecrire("  Prêt.")
     elif a.commande == "telecharger-modeles":
         _ecrire(f"Modèles LTX-2.5 → {comfy_local.dossier_modeles(dossier)}")
         try:

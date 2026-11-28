@@ -143,11 +143,19 @@ class FauxComfy:
         image = next((n["inputs"]["image"] for n in graphe.values() if n["class_type"] == "LoadImage"), None)
         sortie = self.dossier / "output"
         if image is None:  # workflow d'images
-            largeur = next(n["inputs"]["width"] for n in graphe.values() if "width" in n["inputs"])
-            hauteur = next(n["inputs"]["height"] for n in graphe.values() if "height" in n["inputs"])
+            prim = {(n.get("_meta") or {}).get("title", ""): n["inputs"].get("value") for n in graphe.values()
+                    if n["class_type"].startswith("Primitive")}
+            largeur = prim.get("Width") or next(n["inputs"]["width"] for n in graphe.values()
+                                                 if isinstance(n["inputs"].get("width"), int))
+            hauteur = prim.get("Height") or next(n["inputs"]["height"] for n in graphe.values()
+                                                  if isinstance(n["inputs"].get("height"), int))
+            self.dernier_prompt = next((n["inputs"].get("value") or n["inputs"].get("text") for n in graphe.values()
+                                        if (n.get("_meta") or {}).get("title") == "Prompt"
+                                        or (n["class_type"] == "CLIPTextEncode"
+                                            and isinstance(n["inputs"].get("text"), str))), None)
             nom = f"img_{pid[:6]}.png"
             Image.new("RGB", (largeur, hauteur), (40, 90, 160)).save(sortie / nom)
-            self.historique[pid] = {"outputs": {"6": {"images": [{"filename": nom, "subfolder": "",
+            self.historique[pid] = {"outputs": {"9": {"images": [{"filename": nom, "subfolder": "",
                                                                      "type": "output"}]}},
                                     "status": {"status_str": "success", "completed": True}}
             return

@@ -331,6 +331,8 @@ class FenetreReglages(tk.Toplevel):
         ttk.Button(b, text="Installer ComfyUI…", command=lambda: console(["installer-comfy"])).pack(side="left")
         ttk.Button(b, text="Modèles et workflow LTX-2.5…",
                    command=lambda: console(["installer-workflow"])).pack(side="left", padx=4)
+        ttk.Button(b, text="Modèles d'images (Z-Image, FLUX.2 Klein)…",
+                   command=lambda: console(["installer-workflow", "--modele", "images"])).pack(side="left", padx=(0, 4))
         ttk.Button(b, text="Démarrer maintenant", command=demarrer).pack(side="left")
         maj()
 

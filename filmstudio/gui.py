@@ -377,6 +377,13 @@ class Application(tk.Tk):
         for cle, nom in MOTEURS_IMAGES.items():
             ttk.Radiobutton(r_, text=nom, value=cle, variable=self.v_moteur_images,
                             command=self._changer_moteur_images).pack(side="left", padx=4)
+        ttk.Label(r_, text="Modèle local :").pack(side="left", padx=(12, 2))
+        self.v_wf_image = tk.StringVar(value=self.r.comfy_workflow_image)
+        self.cb_wf_image = ttk.Combobox(r_, textvariable=self.v_wf_image, state="readonly", width=20,
+                                        values=comfy.lister_workflows("image"), postcommand=self._lister_wf_image)
+        self.cb_wf_image.pack(side="left")
+        self.cb_wf_image.bind("<<ComboboxSelected>>",
+                              lambda e: self._sauver_reglages(comfy_workflow_image=self.v_wf_image.get()))
         ttk.Label(opts, text="Voix").grid(row=1, column=0, sticky="w", pady=3)
         self.v_mode_voix = tk.StringVar()
         ttk.Combobox(opts, textvariable=self.v_mode_voix, values=list(MODES_VOIX.values()), state="readonly",
@@ -691,6 +698,10 @@ class Application(tk.Tk):
 
     def _changer_moteur_scenario(self):
         self._sauver_reglages(moteur_scenario=self.v_moteur_scenario.get())
+
+    def _lister_wf_image(self):
+        self.cb_wf_image.configure(values=comfy.lister_workflows("image"))
+        self.v_wf_image.set(Reglages.charger().comfy_workflow_image)
 
     def _changer_moteur_images(self):
         self._sauver_reglages(moteur_images=self.v_moteur_images.get())
@@ -1026,11 +1037,13 @@ class Application(tk.Tk):
         if messagebox.askyesno("Images", "« Images : ComfyUI (local) » est choisi, mais aucun workflow d'images "
                                "n'est installé (le workflow LTX-2.5 ne fait que les vidéos).\n\n"
                                "Dessiner les images avec ChatGPT à la place ?\n\n"
-                               "Non : ouvrir les Réglages pour importer un workflow d'images."):
+                               "Non : installer les modèles d'images locaux (Z-Image Turbo et FLUX.2 Klein) ; "
+                               "une fenêtre s'ouvre, relancez la production quand elle a fini."):
             self.v_moteur_images.set("chatgpt")
             self._changer_moteur_images()
             return True
-        self._reglages(0)
+        from . import comfy_local
+        comfy_local.ouvrir_console(["installer-workflow", "--modele", "images"])
         return False
 
     def _lancer_etape(self, nom):

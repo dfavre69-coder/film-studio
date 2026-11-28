@@ -110,15 +110,28 @@ if errorlevel 1 goto :comfy_fin
 ".venv\Scripts\python.exe" -m filmstudio installer-workflow --verifier >nul 2>nul
 if not errorlevel 1 (
     echo   Le workflow video est deja pret.
-    goto :comfy_fin
+    goto :comfy_images
 )
 echo.
 echo   Preparation du workflow video officiel "LTX-2.5 Image to Video"
 echo   (ComfyUI demarre une minute puis s'arrete tout seul)...
 ".venv\Scripts\python.exe" -m filmstudio installer-workflow
-if not errorlevel 1 goto :comfy_fin
+if not errorlevel 1 goto :comfy_images
 echo   Le workflow n'a pas pu etre prepare automatiquement : voir docs\GUIDE.md
 echo   (import a la main depuis ComfyUI).
+
+:comfy_images
+".venv\Scripts\python.exe" -m filmstudio installer-workflow --modele images --verifier >nul 2>nul
+if not errorlevel 1 (
+    echo   Les modeles d'images locaux sont deja prets.
+    goto :comfy_fin
+)
+echo.
+echo   Modeles d'images locaux (gratuits, sans quota) : Z-Image Turbo et FLUX.2 Klein 4B.
+echo   Utiles si le quota de ChatGPT est atteint, ou pour dessiner sans abonnement.
+choice /c ON /n /m "  Les telecharger et les preparer (environ 30 Go) ? [O/N] "
+if errorlevel 2 goto :comfy_fin
+".venv\Scripts\python.exe" -m filmstudio installer-workflow --modele images
 
 :comfy_fin
 

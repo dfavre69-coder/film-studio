@@ -69,9 +69,16 @@ Les champs marqués d'une étoile (graine, cadence, largeur, hauteur) sont aussi
 - Si ComfyUI manque de mémoire, lancez-le avec l'option `--reserve-vram 4`.
 - Film Studio vide la mémoire de ComfyUI avant de générer les voix, et décharge Qwen3-TTS avant de rendre les vidéos. Les deux ne se disputent pas la carte.
 
-### Workflow d'images (facultatif)
+### Modèles d'images locaux : Z-Image Turbo et FLUX.2 Klein (facultatif)
 
-Si vous ne voulez pas passer par ChatGPT, importez aussi un workflow **texte → image** (Flux, Z-Image…) dans **Workflow d'images**, puis choisissez **Images : ComfyUI (local)** dans l'onglet Production. Tout reste gratuit et hors ligne. En contrepartie, la ressemblance des personnages d'un plan à l'autre est moins bonne, car ce workflow ne reçoit pas les fiches de référence.
+`install.bat` propose aussi d'installer deux modèles d'images officiels de ComfyUI, pour dessiner sans ChatGPT : gratuitement, sans quota et hors ligne (environ 30 Go en tout).
+
+- **Z-Image Turbo** : très rapide, rendu photographique ou illustré. C'est le modèle choisi par défaut.
+- **FLUX.2 [Klein] 4B** : très bon respect des consignes, beaucoup de styles.
+
+Ils sont installés comme LTX-2.5 : modèle officiel, téléchargement des seuls fichiers utiles, conversion automatique. Le bouton **Modèles d'images (Z-Image, FLUX.2 Klein)…** des Réglages fait la même chose. Ensuite, dans l'onglet Production, choisissez **Images : ComfyUI (local)** et le **modèle local** dans la liste.
+
+En contrepartie, ces modèles ne reçoivent pas les fiches de référence : la ressemblance des personnages d'un plan à l'autre est moins bonne qu'avec ChatGPT. Ils sont idéaux pour les décors, les plans sans personnage récurrent, ou pour finir un film quand le quota est atteint. Vous pouvez aussi importer un autre workflow **texte → image** dans **Workflow d'images**.
 
 ## 2. Les réglages
 

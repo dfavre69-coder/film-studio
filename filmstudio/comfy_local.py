@@ -526,21 +526,45 @@ def modeles_absents(api: dict, object_info: dict) -> list[str]:
     return sorted(set(absents))
 
 
-def installer_workflow_ltx(r: Reglages, etat: Callable[[str], None] | None = None,
-                           arret: threading.Event | None = None, modeles: bool = True):
-    """Télécharge le workflow officiel LTX-2.5 et ses modèles, le convertit et l'enregistre comme
-    workflow vidéo de Film Studio. Renvoie (workflow, remarques)."""
+@dataclass
+class ModeleOfficiel:
+    cle: str
+    template: str          # nom dans la bibliothèque officielle de ComfyUI (Comfy-Org/workflow_templates)
+    nom_workflow: str      # nom sous lequel Film Studio l'enregistre
+    titre: str
+    genre: str             # « video » ou « image »
+
+
+MODELES_OFFICIELS = {
+    "ltx": ModeleOfficiel("ltx", TEMPLATE_LTX, NOM_WORKFLOW_LTX, "LTX-2.5 : Image to Video", "video"),
+    "zimage": ModeleOfficiel("zimage", "image_z_image_turbo", "Z-Image_Turbo", "Z-Image Turbo : Text to Image",
+                             "image"),
+    "klein": ModeleOfficiel("klein", "image_flux2_klein_text_to_image", "FLUX.2_Klein_4B",
+                            "FLUX.2 [Klein] 4B : Text to Image", "image"),
+}
+MODELES_IMAGES = ("zimage", "klein")
+
+
+def modeles_utilises(api: dict, modeles: list[Modele]) -> list[Modele]:
+    """Seuls les fichiers réellement chargés par le workflow converti (les branches désactivées du modèle
+    officiel, comme la variante « distilled » de FLUX.2 Klein, ne sont pas téléchargées)."""
+    valeurs = {v for n in api.values() for v in (n.get("inputs") or {}).values() if isinstance(v, str)}
+    return [m for m in modeles if m.nom in valeurs]
+
+
+def installer_workflow(r: Reglages, cle: str = "ltx", etat: Callable[[str], None] | None = None,
+                       arret: threading.Event | None = None, modeles: bool = True, choisir: bool = True):
+    """Télécharge un workflow officiel et ses modèles, le convertit au format API et l'enregistre dans
+    Film Studio (choisi pour les vidéos ou les images si `choisir`). Renvoie (workflow, remarques)."""
     from . import comfy
+    spec = MODELES_OFFICIELS[cle]
     dire = etat or (lambda t: None)
     dossier = r.comfy_dossier or str(dossier_par_defaut())
     inst = trouver_installation(dossier)
-    dire("Récupération du workflow officiel « LTX-2.5 : Image to Video »…")
-    ui = telecharger_template(TEMPLATE_LTX)
-    liste = modeles_du_template(ui) or MODELES_LTX
-    if modeles:
-        if inst is None and not repond(r.comfy_url):
-            raise ErreurComfyLocal(f"ComfyUI n'est pas installé dans {dossier}.")
-        telecharger_modeles(dossier, liste, dire, arret, jeton=jeton_hf(r))
+    if inst is None and not repond(r.comfy_url):
+        raise ErreurComfyLocal(f"ComfyUI n'est pas installé dans {dossier}.")
+    dire(f"Récupération du workflow officiel « {spec.titre} »…")
+    ui = telecharger_template(spec.template)
     demarre = GESTIONNAIRE.assurer(r.copie(comfy_dossier=dossier, comfy_demarrage_auto=True), dire, arret)
     try:
         dire("Lecture des nœuds disponibles dans ComfyUI…")
@@ -551,21 +575,37 @@ def installer_workflow_ltx(r: Reglages, etat: Callable[[str], None] | None = Non
     finally:
         if demarre:
             GESTIONNAIRE.arreter()
-    wf = comfy.Workflow(NOM_WORKFLOW_LTX, "video", api, comfy.deviner_carte(api, "video"), 8,
-                        comfy.multiple_conseille(api))
-    remarques = []
+    declares = modeles_du_template(ui) or (MODELES_LTX if cle == "ltx" else [])
+    utiles = modeles_utilises(api, declares)
+    if modeles and utiles:
+        telecharger_modeles(dossier, utiles, dire, arret, jeton=jeton_hf(r))
+    multiple = comfy.multiple_conseille(api) if spec.genre == "video" else 16
+    wf = comfy.Workflow(spec.nom_workflow, spec.genre, api, comfy.deviner_carte(api, spec.genre), 8, multiple)
     if wf.manquants():
         raise ErreurComfyLocal("Le workflow converti ne contient pas tous les réglages attendus ("
                                + ", ".join(comfy.ROLES[m] for m in wf.manquants()) + "). Importez-le à la main.")
-    absents = modeles_absents(api, object_info)
+    remarques = []
+    racine = dossier_modeles(dossier)
+    absents = [a for a in modeles_absents(api, object_info)
+               if not any((racine / m.sous_dossier / m.nom).is_file() for m in utiles if m.nom == a)]
     if absents:
         remarques.append("Fichiers de modèles absents de ComfyUI : " + ", ".join(absents))
     comfy.enregistrer_workflow(wf)
-    r.comfy_workflow_video = wf.nom
+    if choisir:
+        if spec.genre == "video":
+            r.comfy_workflow_video = wf.nom
+        else:
+            r.comfy_workflow_image = wf.nom
     r.comfy_dossier = dossier
     r.enregistrer()
-    dire(f"Workflow « {wf.nom} » installé et choisi pour les vidéos.")
+    usage = "les vidéos" if spec.genre == "video" else "les images dessinées en local"
+    dire(f"Workflow « {wf.nom} » installé" + (f" et choisi pour {usage}." if choisir else "."))
     return wf, remarques
+
+
+def installer_workflow_ltx(r: Reglages, etat: Callable[[str], None] | None = None,
+                           arret: threading.Event | None = None, modeles: bool = True):
+    return installer_workflow(r, "ltx", etat, arret, modeles)
 
 
 def ouvrir_console(arguments: list[str]) -> None:
