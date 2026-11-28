@@ -321,3 +321,12 @@ def test_styles_predefinis():
     interdits = ("pixar", "disney", "ghibli", "dreamworks", "lego", "marvel", "miyazaki", "burton", "anderson")
     assert not any(m in d.lower() for _, _, d in styles.STYLES for m in interdits)
     assert styles.libelle_de("mon style à moi") == styles.PERSONNALISE
+
+
+def test_images_comfyui_sans_workflow_d_images(faux, tmp_path):
+    """Cas réel : « Plan 47 : Aucun workflow choisi » — message trompeur quand seul LTX-2.5 est installé."""
+    r = faux.reglages.copie(moteur_images="comfyui", comfy_workflow_image="")
+    film = film_exemple()
+    film.enregistrer(tmp_path / "film")
+    b = Production(film, r).images()
+    assert "aucun workflow d'images" in b.problemes[0] and "ChatGPT" in b.problemes[0]

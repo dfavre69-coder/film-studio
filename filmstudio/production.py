@@ -259,6 +259,11 @@ class Production:
             except forfait.Arrete:
                 raise Arrete() from None
         if moteur == "comfyui":
+            if not self.r.comfy_workflow_image:
+                raise ErreurProduction("« Images : ComfyUI (local) » est choisi, mais aucun workflow d'images n'est "
+                                       "installé (le workflow LTX-2.5 ne fait que les vidéos). Choisissez « Images : "
+                                       "ChatGPT » dans l'onglet Production, ou importez un workflow d'images dans "
+                                       "Réglages → ComfyUI.")
             wf = comfy.charger_workflow(self.r.comfy_workflow_image)
             self.comfy_pret()
             largeur, hauteur = {"carre": (1024, 1024)}.get(format_image, (self.film.largeur, self.film.hauteur))

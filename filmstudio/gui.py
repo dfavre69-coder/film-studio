@@ -973,6 +973,8 @@ class Application(tk.Tk):
             return
         if etape == "videos" and not self._workflow_pret():
             return
+        if etape == "images" and not self._images_pretes():
+            return
 
         def travail(prod: Production):
             if etape == "images":
@@ -1011,9 +1013,31 @@ class Application(tk.Tk):
             self._reglages(0)
         return False
 
+    def _images_pretes(self) -> bool:
+        """Avant de dessiner avec ComfyUI : un workflow d'images doit être installé."""
+        self.r = Reglages.charger()
+        if self.r.moteur_images != "comfyui":
+            return True
+        try:
+            if not comfy.charger_workflow(self.r.comfy_workflow_image).manquants():
+                return True
+        except comfy.ErreurComfy:
+            pass
+        if messagebox.askyesno("Images", "« Images : ComfyUI (local) » est choisi, mais aucun workflow d'images "
+                               "n'est installé (le workflow LTX-2.5 ne fait que les vidéos).\n\n"
+                               "Dessiner les images avec ChatGPT à la place ?\n\n"
+                               "Non : ouvrir les Réglages pour importer un workflow d'images."):
+            self.v_moteur_images.set("chatgpt")
+            self._changer_moteur_images()
+            return True
+        self._reglages(0)
+        return False
+
     def _lancer_etape(self, nom):
         refaire = bool(self.v_refaire.get())
         if nom in ("videos", "tout") and not self._workflow_pret():
+            return
+        if nom in ("references", "images", "tout") and not self._images_pretes():
             return
 
         def travail(prod: Production):
