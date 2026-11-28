@@ -150,7 +150,7 @@ Onglet **4. Production** :
 - **Son du modèle vidéo** : en ambiance sous les voix (volume réglable), complet, ou coupé.
 - **Musique de fond** : en boucle, avec un fondu à la fin.
 
-**▶ Tout produire** enchaîne les étapes : fiches, premières images, voix, vidéos, montage. Seul ce qui manque est fait. Cochez **Tout refaire** pour repartir de zéro (nouvelles images et nouvelles prises).
+**▶ Tout produire** enchaîne les étapes : fiches, premières images, voix, vidéos, montage. Seul ce qui manque est fait. Cochez **Tout refaire** pour repartir de zéro (nouvelles images et nouvelles prises) : Film Studio demande confirmation, puis décoche la case, pour qu'une reprise ne recommence pas tout depuis le début.
 
 Le film arrive dans `export\`, avec ses sous-titres `.srt`, prêts pour YouTube. Vous pouvez arrêter à tout moment : ce qui est fait est enregistré.
 
@@ -159,8 +159,11 @@ Le film arrive dans `export\`, avec ses sous-titres `.srt`, prêts pour YouTube.
 | Incident | Reprise |
 |---|---|
 | Quota de ChatGPT atteint | toutes les 15 minutes, jusqu'à 12 heures |
-| ComfyUI qui plante ou manque de mémoire | ComfyUI est redémarré, puis le plan est refait au bout de 30 secondes |
+| ComfyUI qui plante ou manque de mémoire (fiches, images ou vidéos) | ComfyUI est redémarré, puis l'image ou le plan est refait au bout de 30 secondes |
+| Une image qui ne sort pas | les suivantes continuent ; celle qui manque est refaite à la passe suivante |
 | Coupure réseau, voix en échec | nouvel essai |
+
+**Vérification des images.** Après l'étape des images, Film Studio contrôle que chaque fiche et chaque première image existe vraiment. S'il en manque, il le signale (« Images manquantes : plans 12, 31 ») et les redessine automatiquement une minute plus tard. Le film n'est monté que lorsque tous les plans ont leur image et leur vidéo. Le bilan final confirme : « toutes les images sont là » et « les N plans ont leur vidéo ».
 
 Si le même incident se répète trois fois sans que le film avance, il s'arrête et vous le signale. Le bouton **Arrêter** interrompt aussi l'attente.
 

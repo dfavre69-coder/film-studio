@@ -1048,6 +1048,13 @@ class Application(tk.Tk):
 
     def _lancer_etape(self, nom):
         refaire = bool(self.v_refaire.get())
+        if refaire and nom in ("references", "images", "voix", "videos"):
+            quoi = {"references": "redessiner toutes les fiches", "images": "redessiner toutes les premières images",
+                    "voix": "régénérer toutes les voix", "videos": "refaire une prise de chaque plan"}[nom]
+            if not messagebox.askyesno("Tout refaire", f"« Tout refaire » est coché : Film Studio va {quoi}, "
+                                       "depuis le début.\n\nContinuer ?"):
+                return
+            self.v_refaire.set(False)   # une seule fois : une reprise ne doit pas tout recommencer
         if nom in ("videos", "tout") and not self._workflow_pret():
             return
         if nom in ("references", "images", "tout") and not self._images_pretes():

@@ -22,6 +22,7 @@ ORIENTATION = {"16:9": "paysage 16:9 (1536 × 1024 pixels)", "9:16": "portrait 9
 
 
 # Attente avant une reprise automatique, en secondes
+DELAI_IMAGES_MANQUANTES = 60   # nouvel essai des images manquantes (secondes)
 DELAIS_REPRISE = {"comfy": 30, "voix": 30}
 REPRISES_SANS_PROGRES = 3        # au-delà, l'incident n'est sans doute pas passager : on s'arrête
 HEURES_MAX_REPRISE = 12          # on n'attend pas un quota au-delà
@@ -283,6 +284,20 @@ class Production:
         raise ErreurProduction("Moteur d'images « Mes propres images » : importez les images vous-même "
                                "(bouton « Importer… »).")
 
+    def _erreur_image(self, e: Exception, b: Bilan) -> bool:
+        """Après l'échec d'une image dessinée par ComfyUI : True s'il faut arrêter l'étape.
+
+        ComfyUI injoignable, planté ou à court de mémoire : on le redémarre et on reprendra plus tard.
+        Réglage manquant (workflow, modèle absent) : inutile d'insister. Sinon, l'image suivante est tentée."""
+        message = str(e)
+        if isinstance(e, comfy.ErreurComfy) and incident_comfy(message):
+            b.reprise = max(b.reprise, DELAIS_REPRISE["comfy"])
+            comfy_local.GESTIONNAIRE.arreter()
+            return True
+        bas = message.lower()
+        return isinstance(e, ErreurProduction) or any(m in bas for m in (
+            "aucun workflow", "n'indique pas", "not in list", "importez", "value_not_in_list"))
+
     def references(self, forcer: bool = False, personnages: list[str] | None = None,
                    lieux: list[str] | None = None) -> Bilan:
         """Fiches de référence des personnages et des lieux (celles qui manquent, ou toutes si forcer)."""
@@ -317,7 +332,9 @@ class Production:
                 continue
             except (comfy.ErreurComfy, ErreurProduction, video.ErreurVideo) as e:
                 b.problemes.append(f"{el.nom} : {e}")
-                break
+                if self._erreur_image(e, b):
+                    break
+                continue
             el.image = self.film.relatif(f)
             self.sauver()
             b.faits.append(f"Référence dessinée : {el.nom}")
@@ -346,7 +363,9 @@ class Production:
                 continue
             except (comfy.ErreurComfy, ErreurProduction, video.ErreurVideo) as e:
                 b.problemes.append(f"Plan {i + 1} : {e}")
-                break
+                if self._erreur_image(e, b):
+                    break
+                continue
             plan.image = self.film.relatif(f)
             self.sauver()
             b.faits.append(f"Première image du plan {i + 1}")
@@ -526,7 +545,7 @@ class Production:
             if not (reprise_auto and b.reprise and b.problemes):
                 b.faits = faits
                 b.reprise = 0
-                return chemin, b
+                return chemin, self._verifier_fin(b)
             sans_progres = 0 if self.avancement() != avant else sans_progres + 1
             longue = b.reprise >= 600   # attente d'un quota : pas de limite sur le nombre d'essais
             if (sans_progres >= REPRISES_SANS_PROGRES and not longue) or \
@@ -534,9 +553,45 @@ class Production:
                 b.faits = faits
                 b.problemes.append("Reprise automatique abandonnée : l'incident se répète.")
                 b.reprise = 0
-                return chemin, b
+                return chemin, self._verifier_fin(b)
             faits.append(f"Reprise automatique après un incident : {b.problemes[0].splitlines()[0][:140]}")
             self._patienter(b.reprise, b.problemes[0].splitlines()[0][:80])
+
+    def images_manquantes(self) -> tuple[list[str], list[int]]:
+        """Fiches (noms) et premières images (numéros de plan) qui n'existent pas encore sur le disque.
+        Les plans enchaînés n'ont pas besoin d'image : ils partent de la fin du plan précédent."""
+        f = self.film
+
+        def existe(rel):
+            return bool(rel) and f.chemin(rel).exists()
+        fiches = [x.nom for x in f.personnages + f.lieux if not existe(x.image)]
+        plans = [i + 1 for i, p in enumerate(f.plans) if not p.enchainer and not existe(p.image)]
+        return fiches, plans
+
+    def verification_images(self) -> tuple[bool, str]:
+        fiches, plans = self.images_manquantes()
+        if not fiches and not plans:
+            n = sum(not p.enchainer for p in self.film.plans)
+            return True, f"Vérification : toutes les images sont là ({len(self.film.personnages) + len(self.film.lieux)} fiches, {n} premières images)"
+        morceaux = []
+        if fiches:
+            morceaux.append("fiches " + ", ".join(fiches))
+        if plans:
+            morceaux.append("plans " + ", ".join(map(str, plans)))
+        return False, "Images manquantes : " + " ; ".join(morceaux)
+
+    def _verifier_fin(self, b: Bilan) -> Bilan:
+        """Dernier contrôle : chaque plan a-t-il son image et sa vidéo ?"""
+        if self.r.moteur_images != "manuel":
+            ok, message = self.verification_images()
+            if not ok and not any(x.startswith("Images manquantes") for x in b.problemes[-3:]):
+                b.problemes.append(message)
+        sans = [i + 1 for i, p in enumerate(self.film.plans) if not (p.prise and self.film.chemin(p.prise.fichier).exists())]
+        if sans:
+            b.problemes.append("Vérification : plans sans vidéo : " + ", ".join(map(str, sans)))
+        else:
+            b.faits.append(f"Vérification : les {len(self.film.plans)} plans ont leur vidéo")
+        return b
 
     def avancement(self) -> tuple:
         """Ce qui est déjà fabriqué (pour savoir si une passe a fait avancer le film)."""
@@ -562,14 +617,21 @@ class Production:
         b = Bilan()
         if self.r.moteur_images != "manuel":
             b.ajouter(self.references())
-            if b.problemes:
-                return None, b
-            b.ajouter(self.images())
-            if b.problemes:
-                return None, b
+            if not b.reprise:
+                b.ajouter(self.images())
+            ok, message = self.verification_images()
+            if ok:
+                b.faits.append(message)
+            else:
+                # Toutes les images doivent exister : on réessaiera celles qui manquent à la prochaine passe
+                b.problemes.append(message + " (nouvel essai automatique)")
+                b.reprise = b.reprise or DELAI_IMAGES_MANQUANTES
         b.ajouter(self.voix())
-        b.ajouter(self.videos())
-        if exporter and any(p.prise for p in self.film.plans):
+        # Les plans dont l'image manque encore sont laissés pour la prochaine passe (pas d'erreur en double)
+        prets = [i for i, p in enumerate(self.film.plans) if p.enchainer or (p.image and self.film.chemin(p.image).exists())]
+        b.ajouter(self.videos(prets))
+        complet = all(p.prise for p in self.film.plans)
+        if exporter and any(p.prise for p in self.film.plans) and (complet or not b.reprise):
             chemin, b2 = self.exporter()
             b.ajouter(b2)
             return chemin, b

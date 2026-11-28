@@ -59,6 +59,7 @@ class FauxComfy:
         self.duree_rendu = duree_rendu
         self.object_info: dict = {}
         self.pannes = 0          # nombre de prochains rendus qui échouent (« out of memory »)
+        self.vides = 0           # nombre de prochains rendus qui se terminent sans rien produire
         faux = self
 
         class Gestion(BaseHTTPRequestHandler):
@@ -139,6 +140,10 @@ class FauxComfy:
             self.historique[pid] = {"outputs": {}, "status": {"status_str": "error", "completed": False, "messages": [
                 ["execution_error", {"node_type": "SamplerCustomAdvanced",
                                      "exception_message": "torch.OutOfMemoryError: CUDA out of memory."}]]}}
+            return
+        if self.vides > 0:
+            self.vides -= 1
+            self.historique[pid] = {"outputs": {}, "status": {"status_str": "success", "completed": True}}
             return
         image = next((n["inputs"]["image"] for n in graphe.values() if n["class_type"] == "LoadImage"), None)
         sortie = self.dossier / "output"
