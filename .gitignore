@@ -1,6 +1,5 @@
 .venv/
-data/
 __pycache__/
 *.pyc
-workflows/parler.json
-workflows/portrait_perso.json
+.pytest_cache/
+*.tmp

@@ -1,179 +1,73 @@
-# Influenceurs IA Studio
+# Film Studio
 
-Application locale (Windows) qui crée et anime des **influenceurs virtuels ultra réalistes** : chaque personnage a son portrait photoréaliste, **sa propre voix** et parle face caméra avec une **synchronisation labiale**.
+![Film Studio : votre histoire devient un court-métrage d'animation](docs/capture.png)
 
-Au **premier démarrage**, l'application crée automatiquement **60 influenceurs** (30 femmes, 30 hommes, de 21 à 29 ans), tous fictifs et répartis sur 20 thèmes (fitness, mode, tech, cuisine, voyage, IA, finance perso…), puis génère en arrière-plan :
+**Des courts-métrages d'animation par IA, fabriqués sur votre PC, avec des personnages qui restent les mêmes d'un plan à l'autre.**
 
-- **60 voix uniques** (Qwen3-TTS VoiceDesign : hauteur, timbre, débit et énergie différents pour chacun) ;
-- **60 portraits** verticaux photoréalistes (ComfyUI + Z-Image Turbo).
+Vous écrivez votre idée en quelques phrases. Film Studio s'occupe du reste :
 
-Ensuite, un clic suffit pour produire :
+1. **Le découpage.** Claude écrit les personnages, les lieux et les plans, avec leurs répliques. Il passe par votre abonnement, sans clé API. Vous pouvez aussi utiliser Ollama en local, ou copier-coller le prompt dans l'IA de votre choix.
+2. **Les fiches de référence.** ChatGPT dessine une fiche pour chaque personnage et chaque lieu. Il passe lui aussi par votre abonnement, sans clé API.
+3. **La première image de chaque plan.** ChatGPT la dessine en recevant les fiches. Les personnages gardent ainsi la même apparence.
+4. **Les voix.** Qwen3-TTS lit les répliques en français. Chaque personnage peut avoir sa propre voix (clonée ou prédéfinie).
+5. **Les vidéos.** ComfyUI anime chaque plan sur votre carte graphique, avec le modèle de votre choix (LTX-2.5, Wan…). Un plan peut repartir de la dernière image du précédent, pour un enchaînement sans coupure.
+6. **Le montage.** ffmpeg assemble les plans, mixe les voix, le son du modèle et la musique, normalise le volume et écrit les sous-titres (.srt).
 
-- un **Short vertical 9:16** : script → voix → animation labiale → montage avec sous-titres ;
-- une **vidéo longue 16:9, de durée libre**, à partir d'un sujet (script écrit par Claude, découpé en chapitres) ou d'un texte que tu colles (dit mot pour mot).
+**Shorts YouTube.** Cochez « Short YouTube » et vous obtenez une vidéo verticale de moins d'une minute. Le découpage commence par une accroche dès la première seconde et se termine sur une fin qui boucle. Les sous-titres sont incrustés mot à mot dans l'image, car beaucoup regardent les Shorts sans le son. Une **fiche de publication** (titre, description, hashtags) est prête à copier, pour les films comme pour les Shorts.
 
-## Comment ça marche
+Rien n'est figé. Chaque plan garde ses prises : vous pouvez en refaire une, choisir la meilleure, corriger une réplique ou remplacer une image. Seul ce qui a changé est refait.
 
-| Étape | Outil local |
+## Aperçu
+
+| Personnages et lieux | Production |
 |---|---|
-| Script dans le style du personnage | **Claude via Claude Code** (ton abonnement, sans API) — Ollama en secours |
-| Voix (création puis clonage pour rester identique) | Qwen3-TTS — VoiceDesign + Base |
-| Portrait | ComfyUI — Z-Image Turbo |
-| Visage qui parle — **mode rapide** (par défaut) | Clip de base LTX-2.3 créé une fois par influenceur + **LatentSync** (ByteDance), qui ne recalcule que la bouche |
-| Visage qui parle — mode complet | ComfyUI — workflow « LTX-2.3 Image Audio to Video » ou InfiniteTalk, image entière recalculée |
-| Plans d'illustration (vidéos longues) | ComfyUI — Z-Image Turbo, idées d'images proposées par Claude |
-| Montage, sous-titres, mention IA | ffmpeg |
+| ![Fiches des personnages et des lieux](docs/personnages.png) | ![Fabrication du film, étape par étape](docs/production.png) |
 
-Toutes les tâches GPU passent dans **une seule file d'attente**, organisée pour limiter les changements de moteur sur la carte graphique (voir « Performances »).
+Chaque personnage a sa fiche de référence et peut avoir sa propre voix. Un seul bouton enchaîne les fiches, les premières images, les voix, les vidéos et le montage.
 
-## Prérequis
+## Ce qu'il faut
 
-- Windows 10/11, GPU NVIDIA (20 Go de VRAM conseillés pour l'animation labiale)
-- Python 3.10 ou plus récent
-- [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (version récente)
-- Un environnement Python avec `qwen-tts` installé (par exemple `qwen_env` de [qwen-tts-studio](https://github.com/dfavre69-coder/qwen-tts-studio))
-- [Ollama](https://ollama.com)
-- ffmpeg dans le PATH (`winget install Gyan.FFmpeg`)
+| | Obligatoire ? | Rôle |
+|---|---|---|
+| Windows 10/11 et une carte NVIDIA (16 Go de mémoire vidéo ou plus conseillés) | oui | rendu des vidéos |
+| ComfyUI avec un modèle image → vidéo (LTX-2.5 conseillé) : `install.bat` installe les deux | oui | vidéos |
+| Abonnement Claude (Pro ou Max) + Claude Code | non | découpage (sinon Ollama ou copier-coller) |
+| Abonnement ChatGPT + Codex | non | fiches et premières images (sinon ComfyUI ou vos images) |
+| Un environnement Python avec [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) | non | voix françaises |
 
 ## Installation
 
-1. Double-clique sur **`install.bat`**. Il :
-   - crée l'environnement `.venv` et installe les dépendances ;
-   - vérifie ffmpeg, Claude Code et Ollama (et télécharge `gemma4:12b` s'il manque) ;
-   - **retrouve tout seul** ComfyUI et le Python de Qwen3-TTS (`qwen_env`) ;
-   - télécharge les modèles **Z-Image Turbo** dans ComfyUI.
-2. Double-clique sur **`lancer.bat`**. L'interface s'ouvre dans le navigateur (http://127.0.0.1:7861).
+1. Téléchargez le dépôt (bouton **Code → Download ZIP**) et décompressez-le.
+2. Double-cliquez sur **`install.bat`**. Il installe Python si besoin, puis les dépendances, et crée un raccourci sur le Bureau. Il propose aussi :
+   - d'installer et de connecter Claude Code et Codex ;
+   - d'installer ComfyUI (avec l'outil officiel comfy-cli) ;
+   - de télécharger les modèles vidéo LTX-2.5 ;
+   - de préparer le workflow officiel « LTX-2.5 Image to Video », converti automatiquement au format API.
+3. C'est prêt. Film Studio démarre et arrête ComfyUI tout seul quand il en a besoin. Le [guide](docs/GUIDE.md) explique comment utiliser un autre workflow si vous le souhaitez.
 
-Si un chemin n'a pas été trouvé, indique-le dans **Réglages**.
+Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier lancement : Qwen3-TTS, voix clonée, Ollama, Claude Code et Codex.
 
-## Synchronisation labiale : installation automatique
+## Premier film en 5 minutes
 
-Rien à faire dans ComfyUI. Au démarrage, s'il manque le workflow de parole, l'appli :
+1. **Film d'exemple** charge « La luciole qui avait peur du noir » : 3 plans, 2 personnages et 2 lieux.
+2. Cliquez sur **Enregistrer** et choisissez un dossier.
+3. Dans l'onglet **4. Production**, cliquez sur **▶ Tout produire**.
+4. **Regarder le film**.
 
-1. récupère le workflow officiel **« LTX-2.3 : Image Audio to Video »** (depuis ton ComfyUI, sinon depuis GitHub) ;
-2. le règle pour elle : vertical 720×1280, texte et durée pilotés par l'appli, sans réécriture du texte par Gemma ;
-3. le convertit au format API **avec l'interface de ComfyUI elle-même**, ouverte dans un navigateur invisible (Edge, déjà présent sur Windows) ;
-4. télécharge ses 5 modèles (**environ 40 Go**) dans `ComfyUI/models`, avec reprise si la connexion coupe.
-
-La progression s'affiche en haut de l'écran Influenceurs. Pendant le téléchargement, les portraits et les voix continuent ; les vidéos attendent la fin des modèles. Le bouton **Réglages › Installer automatiquement l'animation labiale** relance l'opération si besoin.
-
-Autre possibilité : un workflow à toi (InfiniteTalk, par exemple), importé depuis l'historique de ComfyUI ou chargé en JSON (API) dans Réglages. Les balises `{{IMAGE}}`, `{{AUDIO}}`, `{{PROMPT}}`, `{{NEGATIVE}}`, `{{SEED}}`, `{{WIDTH}}`, `{{HEIGHT}}`, `{{FRAMES}}`, `{{SECONDS}}`, `{{FPS}}`, `{{PREFIX}}` sont reconnues.
-
-Les audios longs sont découpés dans les silences (20 s par segment), puis les segments sont réassemblés.
-
-## Performances
-
-**Mode rapide (LatentSync).** Au lieu de faire recalculer toute l'image par LTX-2.3 à chaque tranche, l'appli crée **une seule fois par influenceur** un clip de base (~10 s de mouvements naturels, bouche fermée, joué en aller-retour) ; **LatentSync** ne recalcule ensuite que la zone de la bouche pour la caler sur la voix. LatentSync 1.6 (512 px, lèvres et dents nettes) est utilisé si la carte a au moins 18 Go de VRAM, sinon 1.5 (8 Go) ; repli automatique sur 1.5 si la mémoire manque. Il s'installe tout seul dans son propre environnement (`data/engines`, Python 3.10 à 3.12 requis — `winget install Python.Python.3.10` s'il manque) ; en attendant, les vidéos utilisent le mode complet. Le clip de base est visible dans la fiche de l'influenceur (bouton « Refaire le clip de base »).
-
-**Plans d'illustration (vidéos longues).** Environ 35 % des tranches (réglable) deviennent des illustrations générées par Z-Image, avec un lent zoom, pendant que la voix continue : moins de calcul d'animation et un montage plus vivant. Claude propose 2 ou 3 idées d'images par partie.
-
-**SageAttention.** Réglages › Accélérations › « Installer SageAttention dans ComfyUI » : calcul d'attention plus rapide pour LTX et Z-Image. Si ComfyUI ne démarre plus avec cette option, elle est retirée automatiquement.
-
-**Pas de dérive lèvres/voix.** Chaque morceau de vidéo est recalé à la durée exacte de sa tranche de voix au montage (les tranches LTX sont arrondies à un nombre d'images imposé, ce qui créait un décalage croissant sur les vidéos longues).
-
-**Surveillance de la mémoire vidéo.** Quand la VRAM est pleine, Windows déborde en silence vers la mémoire vive : le calcul devient 5 à 20 fois plus lent au lieu de planter. Pendant chaque tranche d'animation, l'appli relève toutes les 15 s la mémoire vidéo et la charge (`nvidia-smi`), le débordement vers la mémoire partagée (compteur Windows) et l'avancement réel de ComfyUI (pas en cours, secondes par pas). Elle apprend aussi le temps de calcul habituel par seconde de vidéo, ce qui donne un temps restant. Si la mémoire est saturée **et** que le calcul est bloqué ou anormalement lent pendant plus d'1 min 30, elle réagit par étapes :
-
-1. vider la mémoire et réessayer ;
-2. couper la tranche en deux morceaux plus légers ;
-3. relancer ComfyUI en mode `--lowvram` (gardé ensuite, visible dans Réglages) ;
-4. dernier recours : animer cette tranche en résolution réduite (75 %).
-
-- **Scripts écrits par Claude** (`claude -p`, abonnement Claude) : la carte graphique n'est plus sollicitée pour le texte. Ollama ne sert qu'en secours. Réglable dans Réglages › Texte des vidéos.
-- **Qwen3-TTS reste chargé** tant que les tâches de voix s'enchaînent : les 60 voix du premier démarrage n'entraînent qu'un seul chargement du modèle.
-- **Voix créées par paquets** de 4 en un seul passage sur le GPU (le paquet se réduit tout seul si la mémoire manque), et **toutes les phrases d'une vidéo synthétisées en une fois**, avec l'empreinte de voix gardée en mémoire.
-- **Vidéos en deux étapes** : quand plusieurs vidéos sont demandées, toutes les voix passent d'abord, puis toutes les animations. Qwen3-TTS et ComfyUI ne s'échangent plus la carte graphique à chaque vidéo.
-- **La file enchaîne les tâches du moteur déjà chargé** quand les priorités sont égales.
-- **Montage en un seul encodage**, avec l'encodeur matériel NVIDIA (NVENC) s'il est disponible.
-- L'animation labiale ne s'installe qu'**après** les portraits et les voix.
-
-ComfyUI garde le modèle LTX-2.3 (~24 Go) en mémoire vive même après l'avoir retiré de la carte graphique. Avant Qwen3-TTS, l'appli **arrête donc complètement ComfyUI** (s'il a été lancé par elle) puis le relance au besoin ; s'il a été lancé à la main, elle vide sa file et le décharge. Pendant le chargement de LTX-2.3, ComfyUI peut rester plusieurs minutes sans répondre : l'appli patiente (jusqu'à 15 min) au lieu de conclure à un plantage. Avant chaque passage par ComfyUI, Qwen3-TTS est arrêté pour libérer la mémoire ; il s'arrête aussi tout seul si l'appli est fermée. L'onglet **Tâches** affiche la mémoire de la carte graphique, avec un bouton **Libérer la VRAM**, et le journal indique la durée de chaque étape (chargement du modèle, script, voix, animation).
-
-## Vidéos longues 16:9
-
-Onglet **Vidéos longues 16:9** (ou bouton « Vidéo longue 16:9 » sur la fiche d'un influenceur) :
-
-- **Choisir un sujet** + une durée (2 à 30 min) : Claude écrit un script en parties titrées (introduction, fond, conclusion).
-- **Entrer un texte** : collé tel quel, sans limite de longueur, dit mot pour mot. Une ligne vide sépare les parties. Claude propose seulement le titre, la description et les noms de chapitres.
-
-L'appli génère au premier besoin un **portrait 16:9** de l'influenceur (même description, même graine), anime la parole en 1280×720 par segments de 20 s, et ajoute un léger zoom à un raccord sur deux (montage façon YouTube). Chaque vidéo est livrée avec :
-
-- la vidéo 1920×1080 ;
-- un fichier de sous-titres **.srt** à envoyer sur YouTube (les sous-titres incrustés sont désactivés par défaut en 16:9) ;
-- une **description prête à copier** : résumé, **chapitres horodatés** (calés sur la voix réelle ; au moins 3 chapitres de 10 s, comme l'exige YouTube), mention de l'outil et hashtags.
-
-L'animation labiale est le poste le plus long : compte plusieurs minutes de calcul par minute de vidéo. La case « Aperçu rapide » produit une version sans animation labiale en quelques secondes.
-
-## ⏳ Voyages dans le temps
-
-Onglet **Voyages dans le temps** : l'influenceur se filme dans une autre époque, comme s'il s'y était téléporté.
-
-- **13 destinations prêtes** : Rome antique (80), pyramides de Gizeh, Pompéi (78), Carcassonne (1250), Florence (1504), Versailles (1685), Paris (juillet 1789), Londres victorien (1888), Exposition universelle de Paris (1889), Lyon Belle Époque (1900), New York (1925), Kyoto d'Edo (1800), lancement d'Apollo 11 (1969) — ou **une destination libre** (époque + lieu).
-- Format **Short 9:16** ou **vidéo longue 16:9** (chapitres et plans d'illustration d'époque).
-- **Mise en scène** : FLUX.2 Klein retouche le portrait de l'influenceur — **même visage**, costume et décor historiques ultra réalistes. Cette image sert de point de départ à l'animation (mode rapide : un clip de base propre à chaque voyage).
-- **Récit** écrit par Claude : ce que le personnage voit, entend, sent ; faits historiques établis uniquement, aucun anachronisme ; sujets graves traités avec respect.
-- Modèle de mise en scène : **FLUX.2 Klein 4B** par défaut (licence **Apache 2.0**, usage commercial autorisé, partage son encodeur avec Z-Image) ; **9B** en option (meilleur rendu, mais licence FLUX **non commerciale** : pas de vidéos monétisées). Téléchargement automatique au premier voyage (~4 Go pour la 4B).
-
-Comme toujours, la mention « générée par IA » reste incrustée : un voyage dans le temps est une fiction, à présenter comme telle.
-
-## Qualité des voix (automatique)
-
-La création de voix par description est aléatoire : la même description peut donner une voix réussie ou ratée. L'appli ne garde donc pas le premier essai :
-
-1. **3 voix candidates** sont générées pour chaque influenceur, dans le même passage sur la carte graphique ;
-2. chacune reçoit une **note sur 100** : intelligibilité (Whisper retranscrit la phrase, comparée mot à mot au texte demandé), débit, saturation, bruit de fond, silences anormaux ;
-3. la **meilleure est gardée**, puis nettoyée (silences de début et de fin coupés, volume normalisé) : c'est la référence de clonage des vidéos ;
-4. une voix restée **sous 70/100** a droit à une **seconde chance automatique** avec 5 candidates (une seule fois).
-
-Dans les vidéos, chaque phrase est **réécoutée par Whisper** ; celles qui sont mal prononcées sont refaites (2 essais au plus).
-
-La note de chaque voix s'affiche sur sa carte (🎙 vert, jaune ou rouge) et dans sa fiche, avec ce que Whisper a entendu. **Réglages › Lots › Améliorer les voix faibles ou non notées** recrée les voix existantes (dont celles des versions précédentes) selon ce procédé. Whisper passe par `transformers`, déjà installé avec Qwen3-TTS ; son modèle (~1,6 Go) se télécharge au premier usage. Sans Whisper, la note repose sur les autres critères.
-
-## Cloner une voix existante
-
-Fiche d'un influenceur › **Voix › 🧬 Cloner une voix…** :
-
-1. envoie un extrait audio ou vidéo (WAV, MP3, M4A, FLAC, OGG, MP4…) : idéalement 10 à 30 s de parole nette, une seule voix, sans musique ;
-2. **coche l'attestation** : la voix est la tienne, ou la personne a donné son accord pour la cloner et l'utiliser dans des vidéos générées par IA (obligatoire ; enregistrée avec la date et le nom du fichier) ;
-3. l'appli choisit le meilleur passage de 8 à 15 s (coupé dans les pauses), le nettoie, le fait retranscrire par Whisper (ou utilise le texte exact si tu le fournis), puis fait dire une **phrase test** à la voix clonée et la **note sur 100**. Tu peux écouter l'extrait retenu et la phrase test.
-
-Une voix clonée (🧬) n'est **jamais remplacée** par « Recréer toutes les voix » ni par « Améliorer les voix faibles » : seul le bouton « Remplacer par une voix inventée » de sa fiche le fait, après confirmation. Le menu **« Copier la voix d'un autre influenceur »** donne la même voix à plusieurs personnages.
-
-Rappel : cloner la voix d'une personne sans son accord, ou faire passer une vidéo générée pour une vraie prise de parole, peut lui nuire et engager ta responsabilité. La mention « générée par IA » reste incrustée dans les vidéos.
-
-## Utilisation
-
-- **Influenceurs** : la grille des 60 profils (filtre femmes/hommes/favoris, recherche). Clique sur un profil pour :
-  - écouter sa voix, modifier sa description et la recréer ;
-  - régénérer son portrait ;
-  - créer une vidéo : sujet (ou idées proposées par l'IA), texte libre si tu veux, durée, consignes ;
-  - modifier sa personnalité, sa phrase signature et son prompt de portrait.
-- **Shorts 9:16** : les vidéos verticales, avec leur description prête à copier (mention de l'outil incluse, réglable dans Réglages › Descriptions).
-- **Vidéos longues 16:9** : création et fil des vidéos longues (voir plus haut).
-- **Tâches** : avancement, annulation, relance des erreurs, journal.
-- **+ Nouvel influenceur** : crée un personnage supplémentaire, avec sa voix et son portrait.
-
-Les fichiers sont rangés dans `data/media/inf_XXX/` (portraits, voix de référence, vidéos).
-
-## Utilisation responsable
-
-- Tous les personnages sont **fictifs et majeurs**. N'utilise pas l'application pour imiter une personne réelle.
-- La mention **« Personnage et vidéo générés par IA »** est incrustée par défaut, et `#IA` est ajouté aux hashtags. Les grandes plateformes (YouTube, TikTok, Instagram) demandent de signaler les contenus réalistes générés par IA : garde cette mention activée si tu publies.
-
-## Publication sur GitHub
-
-`publier_github.bat` crée le dépôt public `influenceurs-ia-studio` (avec GitHub CLI) ou pousse les mises à jour. La licence Apache 2.0 est ajoutée automatiquement.
-
-## Structure
+## Ligne de commande
 
 ```
-app.py                 serveur local + API
-core/                  configuration, base SQLite, 60 personnages, file GPU, ComfyUI, TTS, Ollama, ffmpeg
-engines/tts_worker.py  worker Qwen3-TTS (exécuté avec le Python de qwen_env)
-web/                   interface
-workflows/             workflows ComfyUI au format API
-tools/                 configuration automatique, téléchargement des modèles
+python -m filmstudio exemple "D:\Films\Luciole"
+python -m filmstudio produire "D:\Films\Luciole"
+python -m filmstudio etape videos "D:\Films\Luciole" --plans 2,3 --refaire
+python -m filmstudio verifier-comfy
+python -m filmstudio verifier-ia --outil codex
 ```
+
+## Publier sur GitHub
+
+Double-cliquez sur **`publier_github.bat`**. La première fois, il crée le dépôt sur votre compte. Les fois suivantes, il envoie vos modifications.
 
 ## Licence
 
-Apache 2.0
+MIT. Film Studio ne contient aucun modèle d'IA. Les modèles que vous utilisez dans ComfyUI ont leur propre licence : vérifiez-la avant tout usage commercial. Le [guide](docs/GUIDE.md#licences-des-modèles) donne les principaux cas.
