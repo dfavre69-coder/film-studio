@@ -53,3 +53,32 @@ def test_images_impossibles_signalees(faux, tmp_path, monkeypatch):
     assert len(attentes) == production.REPRISES_SANS_PROGRES
     assert any(p.startswith("Images manquantes") for p in b.problemes), b.texte()
     assert any("plans sans vidéo" in p for p in b.problemes)
+
+
+def test_controle_apres_interruption(faux, tmp_path, monkeypatch):
+    film, prod, attentes = _prod(faux, tmp_path, monkeypatch)
+    chemin, b = prod.tout()
+    assert chemin and not b.problemes, b.texte()
+    # Coupure simulée : une fiche tronquée, une première image effacée, une vidéo à moitié écrite
+    fiche = film.chemin(film.personnages[0].image)
+    fiche.write_bytes(fiche.read_bytes()[:40])
+    film.chemin(film.plans[0].image).unlink()
+    clip = film.chemin(film.plans[2].prise.fichier)
+    clip.write_bytes(clip.read_bytes()[:200])
+    film.enregistrer()
+
+    from filmstudio.projet import Film
+    film2 = Film.ouvrir(film.dossier)
+    prod2 = Production(film2, prod.r)
+    chemin, b = prod2.tout()
+    assert chemin and not b.problemes, b.texte()
+    assert any("3 anomalie(s)" in f for f in b.faits), b.texte()
+    assert _toutes_les_images(film2)
+    from filmstudio.production import image_valide, media_valide
+    assert image_valide(film2.chemin(film2.personnages[0].image))
+    assert all(media_valide(film2.chemin(p.prise.fichier)) for p in film2.plans)
+    assert len(list((film2.dossier / "_abimes").iterdir())) == 2    # fiche et vidéo abîmées mises de côté
+    # Rien d'abîmé : le contrôle le dit, rien n'est refait
+    chemin, b = Production(film2, prod.r).tout()
+    assert any("tout ce qui est déjà fait est intact" in f for f in b.faits)
+    assert not any("dessinée" in f or "rendu en" in f for f in b.faits)

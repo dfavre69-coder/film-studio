@@ -794,6 +794,8 @@ class Application(tk.Tk):
         if self.travail and self.travail.is_alive():
             return
         self.nb.select(3)
+        self._journaliser("Reprise après interruption : contrôle des images, voix et vidéos déjà faites, "
+                          "puis fabrication de ce qui manque ou de ce qui est abîmé.")
         self._lancer_etape("tout")
 
     def _production_auto(self):

@@ -1,0 +1,268 @@
+"""Écriture des scripts vidéo : Claude via Claude Code (abonnement), sinon Ollama en local."""
+import json
+import os
+import re
+import subprocess
+
+import requests
+
+from . import config
+
+
+def is_up():
+    try:
+        return requests.get(config.get("ollama_url").rstrip("/") + "/api/tags", timeout=3).ok
+    except Exception:
+        return False
+
+
+def models():
+    try:
+        r = requests.get(config.get("ollama_url").rstrip("/") + "/api/tags", timeout=5)
+        return [m["name"] for m in r.json().get("models", [])]
+    except Exception:
+        return []
+
+
+# ---------------------------------------------------------------- Claude Code (abonnement, sans API)
+_claude_ok = None
+
+
+def claude_path():
+    import shutil
+    custom = config.get("claude_cli")
+    if custom and os.path.exists(custom):
+        return custom
+    for name in ("claude", "claude.cmd", "claude.exe"):
+        p = shutil.which(name)
+        if p:
+            return p
+    for p in (os.path.expanduser(r"~\.local\bin\claude.exe"), os.path.expandvars(r"%APPDATA%\npm\claude.cmd")):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def claude_available():
+    global _claude_ok
+    if _claude_ok is None:
+        _claude_ok = bool(claude_path())
+    return _claude_ok
+
+
+def engine():
+    e = config.get("llm_engine")
+    if e == "claude" or (e == "auto" and claude_available()):
+        return "claude"
+    return "ollama"
+
+
+def _ask_claude(prompt):
+    """Claude via Claude Code en mode non interactif (claude -p) : utilise l'abonnement, pas de clé API.
+    Le texte passe par stdin (pas de souci de guillemets sous Windows) ; dossier de travail vide."""
+    exe = claude_path()
+    if not exe:
+        raise RuntimeError("Claude Code introuvable (commande « claude »).")
+    args = [exe, "-p", "--output-format", "json"]
+    if config.get("claude_model"):
+        args += ["--model", config.get("claude_model")]
+    work = os.path.join(config.DATA, "claude_tmp")
+    os.makedirs(work, exist_ok=True)
+    env = dict(os.environ)
+    env.pop("ANTHROPIC_API_KEY", None)      # force l'abonnement, jamais une facturation API
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    p = subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       cwd=work, env=env, timeout=300, creationflags=flags)
+    out = p.stdout.strip()
+    try:
+        res = json.loads(out)
+        if res.get("is_error"):
+            raise RuntimeError(str(res.get("result"))[:400])
+        txt = res.get("result", "")
+    except json.JSONDecodeError:
+        if p.returncode != 0:
+            raise RuntimeError("Claude Code : " + (p.stderr or out)[-400:])
+        txt = out
+    return _parse_json(txt)
+
+
+# ---------------------------------------------------------------- Ollama (local, secours)
+def _ask_ollama(prompt):
+    r = requests.post(config.get("ollama_url").rstrip("/") + "/api/generate", json={
+        "model": config.get("ollama_model"), "prompt": prompt, "stream": False, "format": "json",
+        "keep_alive": 0,          # libère la VRAM juste après (place pour TTS / ComfyUI)
+        "options": {"temperature": 0.85},
+    }, timeout=600)
+    r.raise_for_status()
+    return _parse_json(r.json().get("response", ""))
+
+
+def _parse_json(txt):
+    txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
+    txt = re.sub(r"^```(?:json)?|```$", "", txt.strip(), flags=re.M).strip()
+    m = re.search(r"\{.*\}", txt, flags=re.S)
+    return json.loads(m.group(0) if m else txt)
+
+
+LAST_ENGINE = {"name": ""}
+
+
+def _ask(prompt):
+    if engine() == "claude":
+        try:
+            r = _ask_claude(prompt)
+            LAST_ENGINE["name"] = "Claude"
+            return r
+        except Exception as e:
+            if config.get("llm_engine") == "claude" or not is_up():
+                raise
+            print("Claude Code indisponible, repli sur Ollama :", e)
+    LAST_ENGINE["name"] = "Ollama"
+    return _ask_ollama(prompt)
+
+
+def uses_gpu():
+    """Vrai si l'écriture du script passera par Ollama (donc par la carte graphique)."""
+    return engine() == "ollama"
+
+
+def voyage_context(v):
+    """Consignes du « voyage dans le temps » ajoutées aux prompts d'écriture."""
+    if not v:
+        return ""
+    return f"""
+VOYAGE DANS LE TEMPS (fiction assumée) : le personnage s'est « téléporté » et se filme en direct depuis
+{v['place']}, en {v['era']}. Il décrit ce qu'il voit autour de lui (architecture, rues, vêtements, bruits, odeurs,
+métiers, prix, habitudes), s'étonne, compare avec aujourd'hui avec humour, et glisse des faits historiques.
+Exactitude historique OBLIGATOIRE : uniquement des faits établis et vérifiables, aucun anachronisme (pas d'objet,
+de mot ou d'événement qui n'existe pas encore à cette date) ; en cas de doute sur un détail, ne pas l'inventer.
+Les sujets graves de l'époque sont évoqués avec respect, sans les tourner en dérision.
+Les descriptions d'images demandées (scene, broll) doivent montrer {v['place']} en {v['era']} de façon fidèle :
+architecture, vêtements et objets d'époque, sans rien de moderne.
+"""
+
+
+def write_script(inf, topic, seconds=None, extra="", voyage=None):
+    seconds = seconds or config.get("script_seconds")
+    words = int(seconds * 2.4)  # ~2,4 mots/seconde en français parlé
+    p = inf["persona"]
+    prompt = f"""Tu écris pour un influenceur VIRTUEL (personnage fictif) qui parle face caméra dans une vidéo verticale.
+
+Personnage : {inf['name']}, {inf['age']} ans, vit à {inf['city']}. Thème : {inf['niche']}.
+Personnalité : {p.get('personality')}. Façon de parler : {p.get('speech_style')}.
+Phrase signature (à placer à la fin) : « {p.get('catchphrase')} »
+Sujet de la vidéo : {topic or 'choisis un sujet accrocheur dans son thème'}
+{('Consignes supplémentaires : ' + extra) if extra else ''}
+{voyage_context(voyage)}
+Règles :
+- Texte PARLÉ, en français naturel, tutoiement, à la première personne. Environ {words} mots ({seconds} secondes).
+- Première phrase = accroche forte (moins de 12 mots).
+- Pas d'emoji, pas de didascalies, pas de hashtags dans le texte parlé, pas de liste à puces.
+- Phrases courtes et faciles à prononcer. Écris les nombres en lettres.
+- Aucune affirmation médicale, financière ou juridique dangereuse ; reste bienveillant.
+- Ne prétends jamais être une personne réelle.
+
+Réponds UNIQUEMENT en JSON :
+{{"title": "titre court", "script": "texte parlé", "caption": "légende de publication (2 phrases max)",
+  "hashtags": ["#..."], "scene": "description EN ANGLAIS en une phrase du geste/de l'attitude pendant la vidéo"}}"""
+    data = _ask(prompt)
+    if not data.get("script"):
+        raise RuntimeError("Le LLM n'a pas renvoyé de script exploitable.")
+    tags = data.get("hashtags") or []
+    if isinstance(tags, str):
+        tags = tags.split()
+    if "#IA" not in tags and "#AI" not in tags:
+        tags.append("#IA")
+    data["hashtags"] = " ".join(t if t.startswith("#") else "#" + t for t in tags)
+    return data
+
+
+def suggest_topics(inf, n=5):
+    data = _ask(f"""Propose {n} idées de vidéos courtes et virales pour {inf['name']}, influenceur virtuel du thème
+« {inf['niche']} » (personnalité : {inf['persona'].get('personality')}). Réponds en JSON : {{"topics": ["..."]}}""")
+    return data.get("topics", [])[:n]
+
+
+# ---------------------------------------------------------------- vidéos longues (16:9)
+def write_long_script(inf, topic, minutes=None, extra="", voyage=None):
+    """Script long découpé en parties titrées (deviennent les chapitres YouTube)."""
+    minutes = minutes or config.get("long_minutes")
+    words = int(minutes * 145)
+    n_sections = max(3, min(12, round(minutes * 1.2)))
+    p = inf["persona"]
+    prompt = f"""Tu écris une vidéo YouTube LONGUE (format horizontal) pour un influenceur VIRTUEL (personnage fictif)
+qui parle face caméra.
+
+Personnage : {inf['name']}, {inf['age']} ans, vit à {inf['city']}. Thème : {inf['niche']}.
+Personnalité : {p.get('personality')}. Façon de parler : {p.get('speech_style')}.
+Phrase signature (à placer à la toute fin) : « {p.get('catchphrase')} »
+Sujet : {topic or 'choisis un sujet riche et utile dans son thème'}
+{('Consignes supplémentaires : ' + extra) if extra else ''}
+{voyage_context(voyage)}
+Règles :
+- Texte PARLÉ, français naturel, tutoiement, première personne. Environ {words} mots au total ({minutes} minutes).
+- {n_sections} parties environ : une introduction avec une accroche forte et l'annonce du programme,
+  des parties de fond concrètes (exemples, conseils, anecdotes), une conclusion avec un appel à commenter.
+- Pas d'emoji, pas de didascalies, pas de listes à puces, pas de titres dans le texte parlé.
+- Phrases courtes, faciles à prononcer. Nombres écrits en lettres.
+- Aucune affirmation médicale, financière ou juridique dangereuse. Ne prétends jamais être une personne réelle.
+
+Réponds UNIQUEMENT en JSON :
+{{"title": "titre YouTube accrocheur (moins de 70 caractères)",
+  "description": "description YouTube de 2 à 4 phrases",
+  "hashtags": ["#..."],
+  "sections": [{{"title": "titre court du chapitre", "text": "texte parlé de la partie",
+                "broll": ["2 ou 3 descriptions EN ANGLAIS d'images d'illustration de cette partie (objets, lieux, scènes ; pas de texte à l'image, pas le visage de l'influenceur)"]}}],
+  "scene": "description EN ANGLAIS en une phrase de l'attitude pendant la vidéo"}}"""
+    data = _ask(prompt)
+    secs = [s for s in data.get("sections", []) if isinstance(s, dict) and s.get("text")]
+    if not secs:
+        raise RuntimeError("Le LLM n'a pas renvoyé de script long exploitable.")
+    data["sections"] = secs
+    data["hashtags"] = _tags(data.get("hashtags"))
+    return data
+
+
+def split_long_text(text, target_words=300, max_sections=15):
+    """Découpe un texte collé en parties (paragraphes regroupés), sans en changer un mot."""
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    if len(paras) <= 1:
+        paras = [p.strip() for p in text.strip().split("\n") if p.strip()] or [text.strip()]
+    total = sum(len(p.split()) for p in paras)
+    target = max(target_words, total // max_sections + 1)
+    sections, cur, n = [], [], 0
+    for p in paras:
+        cur.append(p)
+        n += len(p.split())
+        if n >= target:
+            sections.append("\n".join(cur))
+            cur, n = [], 0
+    if cur:
+        sections.append("\n".join(cur))
+    return sections
+
+
+def describe_long_text(inf, sections, voyage=None):
+    """Titre, description et titres de chapitres pour un texte fourni (le texte n'est pas modifié)."""
+    extraits = "\n".join(f"Partie {i + 1} : {s[:400]}" for i, s in enumerate(sections))
+    data = _ask(f"""Voici le texte d'une vidéo YouTube longue de {inf['name']} (influenceur virtuel, thème {inf['niche']}),
+découpé en {len(sections)} parties (début de chaque partie) :
+{extraits}
+{voyage_context(voyage)}
+Réponds UNIQUEMENT en JSON :
+{{"title": "titre YouTube accrocheur (moins de 70 caractères)", "description": "description de 2 à 4 phrases",
+  "hashtags": ["#..."], "section_titles": ["titre court de chaque partie, dans l'ordre ({len(sections)} titres)"],
+  "broll": [["pour chaque partie, 2 ou 3 descriptions EN ANGLAIS d'images d'illustration (pas de texte à l'image)"]],
+  "scene": "description EN ANGLAIS en une phrase de l'attitude pendant la vidéo"}}""")
+    data["hashtags"] = _tags(data.get("hashtags"))
+    return data
+
+
+def _tags(tags):
+    tags = tags or []
+    if isinstance(tags, str):
+        tags = tags.split()
+    tags = [t if t.startswith("#") else "#" + t for t in tags]
+    if "#IA" not in tags and "#AI" not in tags:
+        tags.append("#IA")
+    return " ".join(tags)

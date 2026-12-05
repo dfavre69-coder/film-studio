@@ -167,7 +167,7 @@ Le film arrive dans `export\`, avec ses sous-titres `.srt`, prêts pour YouTube.
 
 Si le même incident se répète trois fois sans que le film avance, il s'arrête et vous le signale. Le bouton **Arrêter** interrompt aussi l'attente.
 
-Si Film Studio est fermé en pleine production (fermeture, plantage, extinction du PC), la production **reprend toute seule à la prochaine ouverture**. Sous Windows, Film Studio se relance aussi à l'ouverture de session tant qu'une production est en cours.
+Si Film Studio est fermé en pleine production (fermeture, plantage, extinction du PC), la production **reprend toute seule à la prochaine ouverture**. Avant de reprendre, il contrôle tout ce qui est déjà fait : une image, une voix ou une vidéo restée à moitié écrite au moment de la coupure, ou un fichier disparu, est détecté, mis de côté dans le dossier `_abimes\` du film, puis refait. Le bilan indique le nombre d'anomalies corrigées. Sous Windows, Film Studio se relance aussi à l'ouverture de session tant qu'une production est en cours.
 
 *Sur un Shadow* : le PC s'éteint automatiquement quand vous fermez la connexion, ou après une longue inactivité. Film Studio reprendra à votre prochaine connexion. Pour qu'un long rendu continue sans vous, il faut l'option « Always On » de Shadow (offres Pro).
 

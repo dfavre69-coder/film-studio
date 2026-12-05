@@ -431,7 +431,9 @@ class ClientComfy:
         contenu = self._requete(f"/view?{params}", delai=300, brut=True)
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(contenu)
+        partiel = destination.with_name(destination.name + ".part")
+        partiel.write_bytes(contenu)          # écrit à côté puis renommé : jamais de fichier à moitié écrit
+        partiel.replace(destination)
         return destination
 
     def interrompre(self, prompt_id: str | None = None) -> None:

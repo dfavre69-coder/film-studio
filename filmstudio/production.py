@@ -168,6 +168,29 @@ def prompt_video(film: Film, plan: Plan) -> str:
     return ". ".join(m.strip().rstrip(".") for m in morceaux if m and m.strip()) + "."
 
 
+def image_valide(chemin: Path | None) -> bool:
+    """L'image existe et se décode entièrement (pas un fichier tronqué par une coupure)."""
+    if not chemin or not chemin.is_file() or chemin.stat().st_size == 0:
+        return False
+    try:
+        from PIL import Image
+        with Image.open(chemin) as img:
+            img.load()
+            return img.width > 0 and img.height > 0
+    except Exception:
+        return False
+
+
+def media_valide(chemin: Path | None) -> bool:
+    """Le son ou la vidéo existe et ffmpeg en lit la durée."""
+    if not chemin or not chemin.is_file() or chemin.stat().st_size == 0:
+        return False
+    try:
+        return video.duree(chemin) > 0
+    except Exception:
+        return False
+
+
 def fiche_publication(film: Film) -> str:
     """Titre, description et hashtags prêts à copier (écrits par l'IA avec le découpage)."""
     pub = film.publication or {}
@@ -537,6 +560,13 @@ class Production:
         la production : on attend, puis on reprend là où on en était."""
         debut = time.monotonic()
         faits: list[str] = []
+        controle = self.controler()
+        if controle.problemes:
+            faits.append(f"Contrôle des fichiers : {len(controle.problemes)} anomalie(s) corrigée(s), "
+                         "les éléments concernés sont refaits")
+            faits += ["  • " + x for x in controle.problemes]
+        else:
+            faits.append("Contrôle des fichiers : tout ce qui est déjà fait est intact")
         sans_progres = 0
         while True:
             avant = self.avancement()
@@ -556,6 +586,59 @@ class Production:
                 return chemin, self._verifier_fin(b)
             faits.append(f"Reprise automatique après un incident : {b.problemes[0].splitlines()[0][:140]}")
             self._patienter(b.reprise, b.problemes[0].splitlines()[0][:80])
+
+    # -- contrôle après interruption -------------------------------------------------
+    def controler(self) -> Bilan:
+        """Vérifie les fichiers déjà fabriqués (utile après une coupure : un fichier peut être resté
+        à moitié écrit). Les images, voix et vidéos abîmées sont mises de côté dans « _abimes » et
+        seront refaites ; les références vers des fichiers disparus sont effacées."""
+        b = Bilan()
+        f = self.film
+        abimes = []
+
+        def ecarter(rel: str) -> None:
+            source = f.chemin(rel)
+            if source.exists():
+                dossier = f.sous_dossier("_abimes")
+                cible = dossier / f"{time.strftime('%Y%m%d-%H%M%S')}_{source.name}"
+                try:
+                    source.replace(cible)
+                except OSError:
+                    source.unlink(missing_ok=True)
+            abimes.append(Path(rel).name)
+
+        self.etat("Contrôle des fichiers déjà fabriqués…")
+        for el in f.personnages + f.lieux:
+            if el.image and not image_valide(f.chemin(el.image)):
+                ecarter(el.image) if f.chemin(el.image).exists() else None
+                b.problemes.append(f"Fiche de {el.nom} absente ou abîmée : elle sera redessinée")
+                el.image = ""
+        for i, plan in enumerate(f.plans):
+            self.verifier_arret()
+            if plan.image and not image_valide(f.chemin(plan.image)):
+                ecarter(plan.image) if f.chemin(plan.image).exists() else None
+                if not plan.enchainer:
+                    b.problemes.append(f"Plan {i + 1} : première image absente ou abîmée, elle sera redessinée")
+                plan.image = ""
+            if plan.voix and not media_valide(f.chemin(plan.voix)):
+                ecarter(plan.voix) if f.chemin(plan.voix).exists() else None
+                b.problemes.append(f"Plan {i + 1} : voix absente ou abîmée, elle sera régénérée")
+                plan.voix, plan.empreinte_voix = "", ""
+            bonnes = []
+            for prise in plan.prises:
+                if media_valide(f.chemin(prise.fichier)):
+                    bonnes.append(prise)
+                else:
+                    ecarter(prise.fichier) if f.chemin(prise.fichier).exists() else None
+                    b.problemes.append(f"Plan {i + 1} : vidéo {Path(prise.fichier).name} absente ou abîmée, "
+                                       "le plan sera rendu à nouveau")
+            if len(bonnes) != len(plan.prises):
+                choisie = plan.prise
+                plan.prises = bonnes
+                plan.prise_choisie = bonnes.index(choisie) if choisie in bonnes else len(bonnes) - 1
+        if b.problemes:
+            self.sauver()
+        return b
 
     def images_manquantes(self) -> tuple[list[str], list[int]]:
         """Fiches (noms) et premières images (numéros de plan) qui n'existent pas encore sur le disque.
