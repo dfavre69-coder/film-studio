@@ -139,6 +139,7 @@ def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6, duree_max: f
             continue
         plan = Plan(titre=_txt(p.get("titre")) or f"Plan {n}", action=_txt(p.get("action")),
                     image_prompt=_txt(p.get("image") or p.get("image_prompt")),
+                    personnes=_txt(p.get("personnes") or p.get("staging")),
                     mouvement=_txt(p.get("mouvement") or p.get("motion")), camera=_txt(p.get("camera")),
                     duree=_nombre(p.get("duree"), duree_plan, 2, duree_max),
                     enchainer=bool(p.get("enchainer")) and n > 1)

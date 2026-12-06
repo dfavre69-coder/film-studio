@@ -7,6 +7,7 @@ arrêter à tout moment et reprendre plus tard.
 from __future__ import annotations
 
 import json
+import random
 import re
 import threading
 import time
@@ -70,6 +71,18 @@ def _personnages_du_plan(film: Film, plan: Plan):
     return [p for p in (film.personnage(i) for i in plan.personnages) if p is not None]
 
 
+def mise_en_place(film: Film, plan: Plan) -> str:
+    """Nombre exact de personnages visibles et place de chacun : la première défense contre les doublons."""
+    if plan.personnes:
+        return plan.personnes
+    persos = _personnages_du_plan(film, plan)
+    if not persos:
+        return ""                 # d'éventuels figurants décrits dans l'image : ne pas la contredire
+    noms = ", ".join(p.nom for p in persos)
+    return (f"exactly {len(persos)} {'character' if len(persos) == 1 else 'characters'} in the frame: {noms}, "
+            f"each appearing only once")
+
+
 def prompt_reference_personnage(film: Film, perso) -> str:
     return (
         "$imagegen Dessine la fiche de référence d'un personnage de film d'animation.\n"
@@ -125,6 +138,9 @@ def prompt_image_plan(film: Film, i: int) -> tuple[str, list[Path]]:
         lignes.append(f"Lieu : {lieu.nom} — {lieu.apparence or lieu.description}")
     for p in persos:
         lignes.append(f"Personnage : {p.nom} — {p.apparence or p.description}")
+    if mise_en_place(film, plan):
+        lignes.append(f"Personnages à l'image : {mise_en_place(film, plan)}.")
+    lignes.append("Chaque personnage n'apparaît qu'UNE seule fois (pas de double, pas de reflet du même personnage).")
     lignes.append(f"Composition : {plan.image_prompt or plan.action}")
     if plan.camera:
         lignes.append(f"Cadrage : {plan.camera}")
@@ -142,14 +158,80 @@ def prompt_image_comfy(film: Film, i: int | None = None, perso=None, lieu=None) 
     if lieu is not None:
         return f"establishing shot, no people, {lieu.apparence or lieu.description}. {film.style}"
     plan = film.plans[i]
-    morceaux = [plan.image_prompt or plan.action]
+    morceaux = [mise_en_place(film, plan), plan.image_prompt or plan.action]
     for p in _personnages_du_plan(film, plan):
-        morceaux.append(f"{p.nom}: {p.apparence}")
+        morceaux.append(f"what {p.nom} looks like: {p.apparence}")
     lieu = film.lieu(plan.lieu) if plan.lieu else None
     if lieu:
         morceaux.append(f"setting: {lieu.apparence}")
     morceaux.append(film.style)
+    morceaux.append("Each character appears only once in the image")
     return ". ".join(m for m in morceaux if m)
+
+
+def prompt_klein(film: Film, i: int, fiches: list) -> str:
+    """Prompt de FLUX.2 Klein quand les fiches des personnages sont jointes (image 1, image 2…)."""
+    plan = film.plans[i]
+    refs = "; ".join(f"image {n} shows {p.nom}" for n, (p, _) in enumerate(fiches, 1))
+    lieu = film.lieu(plan.lieu) if plan.lieu else None
+    morceaux = [f"Reference images: {refs}. Create a completely NEW cinematic frame (not a character sheet, no grey "
+                f"background): keep each character's exact appearance, face, colors and clothes from their reference "
+                f"image, in a new pose that fits the scene",
+                mise_en_place(film, plan), plan.image_prompt or plan.action]
+    if lieu and lieu.apparence:
+        morceaux.append(f"setting: {lieu.apparence}")
+    morceaux += [film.style, "Each character appears only ONCE in the image: no duplicate, no twin, no copy of the "
+                             "reference pose, no mirror reflection of the same character", "No text"]
+    return ". ".join(m for m in morceaux if m)
+
+
+def graphe_klein_reference(graphe_t2i: dict, references: list[str], prompt: str, largeur: int, hauteur: int,
+                           graine: int, prefixe: str = "filmstudio/plan") -> dict:
+    """Workflow API de FLUX.2 Klein avec images de référence, construit à partir du workflow texte → image
+    officiel déjà installé (mêmes fichiers de modèles, mêmes pas et même guidage)."""
+    def premier(classe, champ, defaut=None):
+        for n in graphe_t2i.values():
+            if n.get("class_type") == classe and not isinstance((n.get("inputs") or {}).get(champ), list):
+                v = (n.get("inputs") or {}).get(champ)
+                if v is not None:
+                    return v
+        return defaut
+    unet, clip, vae = premier("UNETLoader", "unet_name"), premier("CLIPLoader", "clip_name"), premier("VAELoader", "vae_name")
+    if not (unet and clip and vae):
+        raise ErreurProduction("Workflow FLUX.2 Klein incomplet (modèles introuvables).")
+    pas = int(premier("Flux2Scheduler", "steps", 4) or 4)
+    cfg = float(premier("CFGGuider", "cfg", 1.0) or 1.0)
+    g = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": premier("UNETLoader", "weight_dtype", "default")}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": premier("CLIPLoader", "type", "flux2"),
+                                                     "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": prompt}},
+        "5": ({"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": ""}} if cfg > 1
+              else {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}}),
+    }
+    pos, neg = ["4", 0], ["5", 0]
+    for n, ref in enumerate(references):
+        b = 10 + n * 10
+        g[str(b)] = {"class_type": "LoadImage", "inputs": {"image": ref}}
+        g[str(b + 1)] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [str(b), 0], "upscale_method": "lanczos",
+                                                                           "megapixels": 1.0}}
+        g[str(b + 2)] = {"class_type": "VAEEncode", "inputs": {"pixels": [str(b + 1), 0], "vae": ["3", 0]}}
+        g[str(b + 3)] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": pos, "latent": [str(b + 2), 0]}}
+        g[str(b + 4)] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": neg, "latent": [str(b + 2), 0]}}
+        pos, neg = [str(b + 3), 0], [str(b + 4), 0]
+    g.update({
+        "90": {"class_type": "CFGGuider", "inputs": {"model": ["1", 0], "positive": pos, "negative": neg, "cfg": cfg}},
+        "91": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": premier("KSamplerSelect", "sampler_name", "euler")}},
+        "92": {"class_type": "Flux2Scheduler", "inputs": {"steps": pas, "width": largeur, "height": hauteur}},
+        "93": {"class_type": "RandomNoise", "inputs": {"noise_seed": graine}},
+        "94": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": largeur, "height": hauteur, "batch_size": 1}},
+        "95": {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["93", 0], "guider": ["90", 0], "sampler": ["91", 0],
+                                                                 "sigmas": ["92", 0], "latent_image": ["94", 0]}},
+        "96": {"class_type": "VAEDecode", "inputs": {"samples": ["95", 0], "vae": ["3", 0]}},
+        "97": {"class_type": "SaveImage", "inputs": {"images": ["96", 0], "filename_prefix": prefixe}},
+    })
+    return g
 
 
 def prompt_video(film: Film, plan: Plan) -> str:
@@ -273,9 +355,47 @@ class Production:
         return attente
 
     # -- images (fiches et premières images) ------------------------------------------
+    def _klein_workflow(self):
+        """Le workflow FLUX.2 Klein installé (texte → image), si les fiches peuvent lui être jointes."""
+        if self.r.moteur_images != "comfyui" or not self.r.klein_fiches:
+            return None
+        if "FLUX.2_Klein_4B" not in comfy.lister_workflows("image"):
+            return None
+        try:
+            return comfy.charger_workflow("FLUX.2_Klein_4B")
+        except Exception:
+            return None
+
+    def _dessiner_klein(self, cle: str, dossier: Path, libelle: str, wf, prompt: str, fiches: list) -> Path:
+        client = self.comfy_pret()
+        largeur, hauteur = comfy.arrondir(self.film.largeur, 16), comfy.arrondir(self.film.hauteur, 16)
+        noms = [client.envoyer_image(f) for _, f in fiches]
+        graphe = graphe_klein_reference(wf.graphe, noms, prompt, largeur, hauteur, random.randint(1, 2**31 - 1))
+        self.etat(f"{libelle} : FLUX.2 Klein part des fiches de " + ", ".join(p.nom for p, _ in fiches) + "…")
+        try:
+            pid = client.lancer(graphe)
+            entree = client.attendre(pid, self.r.comfy_delai_minutes * 60, self.arret, self._attente_comfy(libelle))
+        except comfy.Arrete:
+            raise Arrete() from None
+        fichiers = client.fichiers_produits(entree, "image")
+        if not fichiers:
+            raise ErreurProduction("FLUX.2 Klein n'a produit aucune image.")
+        f = client.telecharger(fichiers[0], dossier / f"{cle}{Path(fichiers[0]['filename']).suffix.lower()}")
+        if f.suffix.lower() != ".png":
+            final = dossier / f"{cle}.png"
+            video.ajuster_image(f, final, largeur, hauteur)
+            f.unlink(missing_ok=True)
+            f = final
+        return f
+
     def _dessiner(self, cle: str, dossier: Path, libelle: str, prompt_chatgpt: str, prompt_local: str,
-                  references: list[Path], format_image: str) -> Path:
+                  references: list[Path], format_image: str, fiches_klein: list | None = None,
+                  prompt_klein_: str = "") -> Path:
         moteur = self.r.moteur_images
+        if moteur == "comfyui" and fiches_klein and prompt_klein_:
+            wf_klein = self._klein_workflow()
+            if wf_klein is not None:
+                return self._dessiner_klein(cle, dossier, libelle, wf_klein, prompt_klein_, fiches_klein)
         if moteur == "chatgpt":
             def attente(s):
                 self.etat(f"{libelle} : ChatGPT dessine… {int(s)} s")
@@ -311,10 +431,12 @@ class Production:
     def _dessiner_sans_doublon(self, cle: str, dossier: Path, libelle: str, prompt_chatgpt: str, prompt_local: str,
                                references: list[Path], format_image: str, attendus: int | None = None,
                                fiches: list[Path] | None = None, b: Bilan | None = None, essais: int = 3,
-                               personnages: list | None = None) -> Path:
+                               personnages: list | None = None, fiches_klein: list | None = None,
+                               prompt_klein_: str = "") -> Path:
         """Comme _dessiner, puis vérifie qu'aucun personnage n'est dessiné deux fois (visages comparés entre eux
         et avec les fiches de référence). Sinon : nouvelle image avec une consigne explicite, 3 essais au plus."""
-        f = self._dessiner(cle, dossier, libelle, prompt_chatgpt, prompt_local, references, format_image)
+        f = self._dessiner(cle, dossier, libelle, prompt_chatgpt, prompt_local, references, format_image,
+                           fiches_klein, prompt_klein_)
         juge = (lambda chemin: self._juge_doublon(chemin, personnages or [], libelle)) if self._claude_dispo() else None
         for essai in range(2, essais + 1):
             raison = doublons.doublon(f, fiches or [], attendus, juge)
@@ -325,7 +447,8 @@ class Production:
                 b.faits.append(f"{libelle} : {raison}, image refaite")
             f = self._dessiner(cle, dossier, libelle, prompt_chatgpt.replace(
                 "$imagegen ", "$imagegen " + doublons.CONSIGNE_FR + "\n", 1),
-                doublons.CONSIGNE_EN + prompt_local, references, format_image)
+                doublons.CONSIGNE_EN + prompt_local, references, format_image, fiches_klein,
+                (doublons.CONSIGNE_EN + prompt_klein_) if prompt_klein_ else "")
         return f
 
     def _claude_dispo(self) -> bool:
@@ -425,10 +548,14 @@ class Production:
             libelle = f"Image {n}/{len(a_faire)} (plan {i + 1})"
             persos = [p for p in _personnages_du_plan(self.film, plan)]
             fiches = [self.film.chemin(p.image) for p in persos if p.image and self.film.chemin(p.image).exists()]
+            # FLUX.2 Klein peut partir des fiches (1 ou 2 personnages) : visages et costumes gardés d'un plan à l'autre
+            fk = [(p, self.film.chemin(p.image)) for p in persos if p.image and self.film.chemin(p.image).exists()]
+            fk = fk if 1 <= len(fk) == len(persos) <= 2 else []
             try:
                 f = self._dessiner_sans_doublon(f"plan_{i + 1:02d}", dossier, libelle, prompt,
                                                 prompt_image_comfy(self.film, i), refs, "film",
-                                                attendus=len(persos), fiches=fiches, b=b, personnages=persos)
+                                                attendus=len(persos), fiches=fiches, b=b, personnages=persos,
+                                                fiches_klein=fk, prompt_klein_=prompt_klein(self.film, i, fk) if fk else "")
             except forfait.ErreurForfait as e:
                 b.problemes.append(f"Plan {i + 1} : {e}")
                 b.reprise = max(b.reprise, e.reprise)

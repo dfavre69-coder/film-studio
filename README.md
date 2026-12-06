@@ -56,6 +56,12 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 
 ## Personnages en double
 
+**Prévenir** : au découpage, Claude écrit pour chaque plan le nombre exact de personnages visibles et la place de chacun (« exactly one character in the frame: Léon, standing on the right; the left side shows the open doorway »). Cette mise en place ouvre le prompt de chaque première image, ChatGPT comme ComfyUI.
+
+**Ressemblance avec FLUX.2 Klein** : si le workflow FLUX.2 Klein est installé et que les images sont faites en local, les plans à un ou deux personnages partent de leurs fiches de référence (visage, couleurs, vêtements gardés d'un plan à l'autre), avec la consigne « chaque personnage n'apparaît qu'une seule fois ». Réglage `klein_fiches` (vrai par défaut) dans config.json.
+
+**Rattraper** :
+
 Les modèles d'image (ChatGPT comme ComfyUI) dessinent parfois deux fois le même personnage. Chaque fiche de personnage et chaque première image de plan est vérifiée automatiquement : les visages sont détectés (YuNet) et comparés entre eux et avec les fiches des personnages du plan (SFace). Modèles OpenCV d'environ 39 Mo, téléchargés une fois dans le dossier des réglages.
 
 - un personnage du plan reconnu deux fois, ou deux visages identiques alors qu'il y a plus de visages que de personnages prévus → l'image est refaite, avec une consigne explicite (« chaque personnage n'apparaît qu'une seule fois »), jusqu'à 3 essais ;

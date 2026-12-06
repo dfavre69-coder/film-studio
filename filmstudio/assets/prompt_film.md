@@ -18,6 +18,7 @@ Tu es scénariste et réalisateur de courts-métrages d'animation. À partir de 
 - `apparence`, `image` et `mouvement` sont rédigés en ANGLAIS, avec des mots concrets et visuels (couleurs, matières, tailles, vêtements, lumière). Répète les détails d'apparence importants : le modèle vidéo ne voit pas les autres plans.
 - `apparence` d'un personnage : une seule phrase dense, toujours la même, qui permet de le reconnaître (espèce ou âge, silhouette, couleurs, vêtements, signe distinctif).
 - `image` : la composition de la PREMIÈRE image du plan (qui est où, pose, expression, cadrage, lumière). Pas de mouvement ici.
+- `personnes` : EN ANGLAIS, le nombre EXACT de personnages visibles dans la première image et la place de chacun, en commençant par « exactly N person(s) in the frame: » puis, pour chacun, son nom et sa position (gauche, droite, premier plan, arrière-plan), et ce qui occupe le reste du cadre. Exemple : « exactly one person in the frame: Léon, standing on the right; the left side shows the open doorway ». Sans personnage : « no people in the frame ». Un même personnage n'apparaît JAMAIS deux fois dans une image (pas de reflet, pas de double), et dans `image` chaque personnage n'est nommé qu'une fois.
 - `mouvement` : ce qui bouge pendant le plan, au présent (« The firefly slowly lifts off the leaf and glides toward the camera »), puis le mouvement de caméra.
 - `camera` : en français, court (« plan large, travelling avant lent »).
 - `enchainer` : true seulement si le plan prolonge directement le précédent sans coupe (même lieu, même action qui continue). Le premier plan vaut toujours false. Un plan enchaîné part de la dernière image du plan précédent : son champ `image` sert seulement de repère.
@@ -45,6 +46,7 @@ Réponds UNIQUEMENT par un objet JSON valide, sans texte autour, de la forme :
       "action": "Lumi se retrouve seule sous une fougère géante.",
       "lieu": "La forêt la nuit",
       "personnages": ["Lumi"],
+      "personnes": "exactly one character in the frame: Lumi, small, sitting on a mossy root in the lower center; the rest of the frame is giant ferns and mist",
       "image": "wide shot, Lumi alone sitting on a mossy root under a giant fern, small and scared, her glow faint, mist around",
       "mouvement": "Lumi looks left and right nervously, her glow flickers, a leaf falls slowly beside her; slow push-in toward her",
       "camera": "plan large, travelling avant lent",

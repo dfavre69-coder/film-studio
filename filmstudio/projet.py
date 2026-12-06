@@ -109,6 +109,7 @@ class Plan:
     titre: str = ""
     action: str = ""             # ce qui se passe, en français (pour vous)
     image_prompt: str = ""       # la première image du plan (anglais)
+    personnes: str = ""          # nombre exact de personnages visibles et place de chacun (anglais)
     mouvement: str = ""          # le mouvement et l'action pendant le plan (anglais)
     camera: str = ""             # cadrage et mouvement de caméra
     duree: float = 6.0           # secondes souhaitées (allongée si les répliques sont plus longues)

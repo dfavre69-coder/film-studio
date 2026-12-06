@@ -27,9 +27,9 @@ def test_image_refaite_si_personnage_en_double(faux, tmp_path, monkeypatch):
     appels, prompts = [], []
     vrai = Production._dessiner
 
-    def dessiner(self, cle, dossier, libelle, p_gpt, p_local, refs, fmt):
+    def dessiner(self, cle, dossier, libelle, p_gpt, p_local, refs, fmt, *a):
         prompts.append((cle, p_local))
-        return vrai(self, cle, dossier, libelle, p_gpt, p_local, refs, fmt)
+        return vrai(self, cle, dossier, libelle, p_gpt, p_local, refs, fmt, *a)
     monkeypatch.setattr(Production, "_dessiner", dessiner)
 
     def doublon(chemin, references=(), attendus=None, juge=None):
@@ -73,3 +73,57 @@ def test_claude_regarde_les_cas_douteux(faux, tmp_path, monkeypatch):
     assert prod._juge_doublon(img, persos, "Image 1/1") is None
     reponse.write_text("je ne sais pas", encoding="utf-8")
     assert prod._juge_doublon(img, persos, "Image 1/1") is None     # jamais bloquant
+
+
+def test_mise_en_place_dans_les_prompts(faux, tmp_path, monkeypatch):
+    from filmstudio import production
+    film, prod = _prod(faux, tmp_path, monkeypatch)
+    plan = film.plans[0]
+    plan.personnes = "exactly one character in the frame: Lumi, on the right; the left side shows ferns"
+    local = production.prompt_image_comfy(film, 0)
+    assert local.startswith("exactly one character in the frame") and "appears only once" in local
+    gpt, _ = production.prompt_image_plan(film, 0)
+    assert "Personnages à l'image : exactly one character" in gpt
+    plan.personnes = ""                      # anciens films : nombre déduit des personnages du plan
+    n = len(production._personnages_du_plan(film, plan))
+    assert production.mise_en_place(film, plan).startswith(f"exactly {n} ") if n else production.mise_en_place(film, plan) == ""
+
+
+def test_graphe_klein_reference():
+    from filmstudio.production import graphe_klein_reference
+    t2i = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux-2-klein-base-4b.safetensors", "weight_dtype": "default"}},
+           "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_3_4b.safetensors", "type": "flux2"}},
+           "3": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
+           "4": {"class_type": "Flux2Scheduler", "inputs": {"steps": 20, "width": ["9", 0], "height": ["9", 1]}},
+           "5": {"class_type": "CFGGuider", "inputs": {"cfg": 5.0, "model": ["1", 0]}}}
+    g = graphe_klein_reference(t2i, ["lumi.png", "hibou.png"], "a prompt", 1280, 720, 7)
+    types = [n["class_type"] for n in g.values()]
+    assert types.count("LoadImage") == 2 and types.count("ReferenceLatent") == 4
+    assert g["92"]["inputs"]["steps"] == 20 and g["90"]["inputs"]["cfg"] == 5.0
+    assert g["5"]["class_type"] == "CLIPTextEncode"          # guidage > 1 : vrai négatif vide
+    assert g["94"]["inputs"]["width"] == 1280 and g["1"]["inputs"]["unet_name"].startswith("flux-2-klein")
+
+
+def test_klein_part_des_fiches(faux, tmp_path, monkeypatch):
+    film, prod = _prod(faux, tmp_path, monkeypatch)
+    prod.references()
+    comfy.enregistrer_workflow(comfy.Workflow("FLUX.2_Klein_4B", "image", WORKFLOW_IMAGE,
+                                              comfy.deviner_carte(WORKFLOW_IMAGE, "image")))
+    vus = []
+
+    def klein(self, cle, dossier, libelle, wf, prompt, fiches):
+        vus.append((cle, [p.nom for p, _ in fiches], prompt))
+        from PIL import Image
+        f = dossier / f"{cle}.png"
+        Image.new("RGB", (64, 36), "blue").save(f)
+        return f
+    monkeypatch.setattr(Production, "_dessiner_klein", klein)
+    b = prod.images()
+    assert not b.problemes, b.texte()
+    avec = [p for p in film.plans if not p.enchainer and 1 <= len(p.personnages) <= 2]
+    assert vus and len(vus) == len(avec)
+    assert all("Each character appears only ONCE" in pr and "Reference images: image 1 shows" in pr for _, _, pr in vus)
+    prod.r.klein_fiches = False              # réglage coupé : retour au texte → image
+    vus.clear()
+    prod.images(forcer=True)
+    assert not vus
