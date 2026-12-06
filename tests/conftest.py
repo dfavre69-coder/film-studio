@@ -132,3 +132,11 @@ def faux(tmp_path, monkeypatch):
     comfy.arreter()
     from filmstudio import tts
     tts.liberer()
+
+
+@pytest.fixture(autouse=True)
+def _sans_controle_des_visages(monkeypatch):
+    """Les tests n'ont pas besoin des modèles de visages (39 Mo) : contrôle des doublons désactivé,
+    sauf dans test_doublons.py qui le simule."""
+    from filmstudio import doublons
+    monkeypatch.setitem(doublons._st, "failed", True)

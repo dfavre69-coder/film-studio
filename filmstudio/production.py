@@ -6,6 +6,7 @@ arrêter à tout moment et reprendre plus tard.
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import comfy, comfy_local, forfait, tts, video, voix
+from . import comfy, comfy_local, doublons, forfait, tts, video, voix
 from .config import Reglages
 from .projet import Film, Plan, Prise, identifiant
 
@@ -307,6 +308,52 @@ class Production:
         raise ErreurProduction("Moteur d'images « Mes propres images » : importez les images vous-même "
                                "(bouton « Importer… »).")
 
+    def _dessiner_sans_doublon(self, cle: str, dossier: Path, libelle: str, prompt_chatgpt: str, prompt_local: str,
+                               references: list[Path], format_image: str, attendus: int | None = None,
+                               fiches: list[Path] | None = None, b: Bilan | None = None, essais: int = 3,
+                               personnages: list | None = None) -> Path:
+        """Comme _dessiner, puis vérifie qu'aucun personnage n'est dessiné deux fois (visages comparés entre eux
+        et avec les fiches de référence). Sinon : nouvelle image avec une consigne explicite, 3 essais au plus."""
+        f = self._dessiner(cle, dossier, libelle, prompt_chatgpt, prompt_local, references, format_image)
+        juge = (lambda chemin: self._juge_doublon(chemin, personnages or [], libelle)) if self._claude_dispo() else None
+        for essai in range(2, essais + 1):
+            raison = doublons.doublon(f, fiches or [], attendus, juge)
+            if not raison:
+                break
+            self.etat(f"{libelle} : {raison} → nouvelle image (essai {essai}/{essais})")
+            if b is not None:
+                b.faits.append(f"{libelle} : {raison}, image refaite")
+            f = self._dessiner(cle, dossier, libelle, prompt_chatgpt.replace(
+                "$imagegen ", "$imagegen " + doublons.CONSIGNE_FR + "\n", 1),
+                doublons.CONSIGNE_EN + prompt_local, references, format_image)
+        return f
+
+    def _claude_dispo(self) -> bool:
+        if getattr(self, "_claude_ok", None) is None:
+            self._claude_ok = bool(forfait.trouver("claude", self.r.claude_commande))
+        return self._claude_ok
+
+    def _juge_doublon(self, chemin: Path, personnages: list, libelle: str) -> str | None:
+        """Claude regarde l'image : le même personnage est-il dessiné deux fois ? (cas douteux seulement)"""
+        prevus = "\n".join(f"- {p.nom} : {p.apparence or p.description}" for p in personnages) or "- (non précisé)"
+        question = ("Cette image est la première image d'un plan de film. Personnages prévus dans le plan :\n"
+                    f"{prevus}\n\n"
+                    "Question : une même personne est-elle représentée DEUX fois (ou plus) dans l'image ? "
+                    "Compte comme un doublon : même visage, même coiffure, mêmes vêtements, même s'il est vu sous un "
+                    "autre angle, à un autre âge ou dans une autre pose. Ce n'est PAS un doublon : deux personnages "
+                    "différents prévus dans le plan, un reflet dans un miroir voulu par la scène.\n"
+                    'Réponds UNIQUEMENT en JSON : {"double": true ou false, "raison": "explication très courte en français"}')
+        self.etat(f"{libelle} : Claude vérifie qu'aucun personnage n'est en double…")
+        try:
+            rep = forfait.regarder_image_claude(chemin, question, self.r)
+            m = re.search(r"\{.*\}", rep, re.S)
+            d = json.loads(m.group(0)) if m else {}
+        except Exception:
+            return None                   # jamais bloquant : sans avis de Claude, l'image est gardée
+        if d.get("double") is True:
+            return "même personnage en double (" + str(d.get("raison") or "vu par Claude")[:120] + ")"
+        return None
+
     def _erreur_image(self, e: Exception, b: Bilan) -> bool:
         """Après l'échec d'une image dessinée par ComfyUI : True s'il faut arrêter l'étape.
 
@@ -342,8 +389,9 @@ class Production:
             libelle = f"Référence {n}/{len(taches)} ({el.nom})"
             try:
                 if genre == "perso":
-                    f = self._dessiner(f"perso_{el.id}", dossier, libelle, prompt_reference_personnage(self.film, el),
-                                       prompt_image_comfy(self.film, perso=el), [], "carre")
+                    f = self._dessiner_sans_doublon(
+                        f"perso_{el.id}", dossier, libelle, prompt_reference_personnage(self.film, el),
+                        prompt_image_comfy(self.film, perso=el), [], "carre", attendus=1, b=b, personnages=[el])
                 else:
                     f = self._dessiner(f"lieu_{el.id}", dossier, libelle, prompt_reference_lieu(self.film, el),
                                        prompt_image_comfy(self.film, lieu=el), [], "film")
@@ -375,9 +423,12 @@ class Production:
             plan = self.film.plans[i]
             prompt, refs = prompt_image_plan(self.film, i)
             libelle = f"Image {n}/{len(a_faire)} (plan {i + 1})"
+            persos = [p for p in _personnages_du_plan(self.film, plan)]
+            fiches = [self.film.chemin(p.image) for p in persos if p.image and self.film.chemin(p.image).exists()]
             try:
-                f = self._dessiner(f"plan_{i + 1:02d}", dossier, libelle, prompt, prompt_image_comfy(self.film, i),
-                                   refs, "film")
+                f = self._dessiner_sans_doublon(f"plan_{i + 1:02d}", dossier, libelle, prompt,
+                                                prompt_image_comfy(self.film, i), refs, "film",
+                                                attendus=len(persos), fiches=fiches, b=b, personnages=persos)
             except forfait.ErreurForfait as e:
                 b.problemes.append(f"Plan {i + 1} : {e}")
                 b.reprise = max(b.reprise, e.reprise)

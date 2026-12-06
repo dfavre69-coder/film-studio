@@ -54,6 +54,16 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 3. Dans l'onglet **4. Production**, cliquez sur **▶ Tout produire**.
 4. **Regarder le film**.
 
+## Personnages en double
+
+Les modèles d'image (ChatGPT comme ComfyUI) dessinent parfois deux fois le même personnage. Chaque fiche de personnage et chaque première image de plan est vérifiée automatiquement : les visages sont détectés (YuNet) et comparés entre eux et avec les fiches des personnages du plan (SFace). Modèles OpenCV d'environ 39 Mo, téléchargés une fois dans le dossier des réglages.
+
+- un personnage du plan reconnu deux fois, ou deux visages identiques alors qu'il y a plus de visages que de personnages prévus → l'image est refaite, avec une consigne explicite (« chaque personnage n'apparaît qu'une seule fois »), jusqu'à 3 essais ;
+- une fiche de personnage doit montrer un seul personnage ;
+- les petits visages lointains (foules) ne comptent pas ; deux personnages différents qui se ressemblent ne sont pas pris pour un doublon s'ils sont bien prévus dans le plan ;
+- cas douteux (un visage baissé ou de profil ressemble peu au même visage de face) : **Claude regarde l'image** (coiffure, vêtements, silhouette, liste des personnages prévus) et dit s'il y a un doublon — Claude Code avec le seul outil de lecture, par l'abonnement ;
+- sans OpenCV, sans connexion ou sans Claude, le contrôle concerné est simplement sauté.
+
 ## Ligne de commande
 
 ```

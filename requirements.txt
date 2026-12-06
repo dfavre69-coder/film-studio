@@ -1,2 +1,4 @@
 Pillow>=10.0
+opencv-python-headless>=4.9
+numpy
 imageio-ffmpeg>=0.4.9

@@ -253,6 +253,20 @@ def generer_claude(prompt: str, reglages: Reglages, attente: Callable[[float], N
     return lire_reponse_claude(sortie)
 
 
+def regarder_image_claude(image: str | Path, question: str, reglages: Reglages, delai: float = 300) -> str:
+    """Fait regarder une image à Claude Code (outil Read seulement) et renvoie sa réponse texte."""
+    from PIL import Image
+    cmd = commande_claude(reglages) + ["--allowedTools", "Read"]
+    with tempfile.TemporaryDirectory(prefix="filmstudio_regard_") as dossier:
+        with Image.open(image) as img:
+            img = img.convert("RGB")
+            img.thumbnail((1024, 1024))
+            img.save(Path(dossier) / "image.jpg", quality=90)
+        prompt = "Ouvre le fichier image.jpg du dossier courant avec l'outil Read et regarde-le attentivement.\n\n" + question
+        sortie = executer(cmd, prompt, dossier, environnement(CLES_API_CLAUDE), delai)
+    return lire_reponse_claude(sortie)
+
+
 # ---------------------------------------------------------------------------
 # Codex : images avec ChatGPT Images
 # ---------------------------------------------------------------------------
