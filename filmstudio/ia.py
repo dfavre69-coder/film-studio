@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+from . import influenceurs
 from .config import Reglages
 from .projet import NARRATEUR, Film, Lieu, Personnage, Plan, Replique, identifiant
 
@@ -42,7 +43,8 @@ def construire_prompt(film: Film, pitch: str, nb_plans: int = 6, duree_plan: flo
         "{{DUREE_PLAN}}": f"{duree_plan:g}",
         "{{DUREE_TOTALE}}": f"{nb_plans * duree_plan:g}",
         "{{LANGUE}}": film.langue or "français",
-        "{{PITCH}}": (pitch or film.pitch or "").strip() or "(aucune idée fournie : invente une histoire courte et touchante)",
+        "{{PITCH}}": ((pitch or film.pitch or "").strip() or "(aucune idée fournie : invente une histoire courte et "
+                      "touchante)") + influenceurs.consigne_decoupage(film.influenceur),
         "{{STYLE}}": film.style.strip() or "au choix",
         "{{FORMAT}}": {"16:9": "paysage 16:9", "9:16": "vertical 9:16 (format Short)", "1:1": "carré"}.get(
             film.format, film.format),
@@ -113,6 +115,7 @@ def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6, duree_max: f
     remarques: list[str] = []
     film = Film.depuis_dict(base.vers_dict(), base.dossier)
     film.personnages, film.lieux, film.plans = [], [], []
+    film.influenceur = dict(base.influenceur or {})
     film.titre = _txt(donnees.get("titre")) or base.titre
 
     ids: set[str] = set()
@@ -195,6 +198,7 @@ def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6, duree_max: f
     for perso in film.personnages:
         if not perso.apparence:
             remarques.append(f"Personnage « {perso.nom} » sans apparence : décrivez-le pour qu'il reste reconnaissable.")
+    remarques += influenceurs.appliquer(film, film.influenceur)
     return film, remarques
 
 

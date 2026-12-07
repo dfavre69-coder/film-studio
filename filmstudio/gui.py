@@ -12,13 +12,15 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import __version__, comfy, ia, styles, video
+from . import __version__, comfy, ia, influenceurs, styles, video
 from .config import MOTEURS_IMAGES, MOTEURS_SCENARIO, Reglages
 from .demo import film_exemple
 from .fenetres import FenetreCollage, FenetreReglages, ecrire, lire, zone_texte
 from .production import Arrete, Bilan, ErreurProduction, Production
 from .projet import (FORMATS, MODES_VOIX, SONS_MODELE, Film, Lieu, Personnage, Plan, ecrire_repliques,
                      identifiant, lire_repliques)
+
+AUCUN_INFLUENCEUR = "(aucun)"
 
 TYPES_IMAGES = [("Images", "*.png *.jpg *.jpeg *.webp"), ("Tous les fichiers", "*.*")]
 TYPES_AUDIO = [("Audio", "*.wav *.mp3 *.flac *.m4a *.ogg"), ("Tous les fichiers", "*.*")]
@@ -209,11 +211,55 @@ class Application(tk.Tk):
         ttk.Button(ia_, text="Copier le prompt", command=self._copier_prompt).pack(side="left", padx=3)
         ttk.Button(ia_, text="Coller la réponse…", command=lambda: FenetreCollage(self, self._reponse_ia)).pack(
             side="left", padx=3)
+        # Personnage venu d'Influenceurs IA Studio (si l'appli est installée sur la machine)
+        self.cadre_inf = ttk.Frame(c)
+        self.cadre_inf.grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(self.cadre_inf, text="Avec un personnage d'Influenceurs IA Studio :").pack(side="left")
+        self.v_influenceur = tk.StringVar(value=AUCUN_INFLUENCEUR)
+        self.cb_influenceur = ttk.Combobox(self.cadre_inf, textvariable=self.v_influenceur, state="readonly",
+                                           width=44, values=[AUCUN_INFLUENCEUR], height=25)
+        self.cb_influenceur.pack(side="left", padx=6)
+        self.cb_influenceur.bind("<<ComboboxSelected>>", lambda e: self._choisir_influenceur())
+        ttk.Label(self.cadre_inf, text="(son portrait pour sa fiche, sa voix pour ses répliques)",
+                  foreground="#555").pack(side="left")
+        self.cadre_inf.grid_remove()
+        self._influenceurs = {}
+        threading.Thread(target=self._chercher_influenceurs, daemon=True).start()
         self.v_production_auto = tk.BooleanVar(value=self.r.production_auto)
         ttk.Checkbutton(c, text="Puis produire tout le film automatiquement (fiches, images, voix, vidéos, montage)",
                         variable=self.v_production_auto,
                         command=lambda: self._sauver_reglages(production_auto=bool(self.v_production_auto.get()))
                         ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+    def _chercher_influenceurs(self):
+        try:
+            inst = influenceurs.installations(self.r.influenceurs_dossier)
+            if not inst:
+                return
+            liste = influenceurs.lister(inst[0])
+        except Exception:
+            return
+        self._influenceurs = {influenceurs.libelle(i): influenceurs.choix_pour_film(inst[0], i) for i in liste}
+        if str(inst[0]) != self.r.influenceurs_dossier:
+            self.after(0, lambda: self._sauver_reglages(influenceurs_dossier=str(inst[0])))
+        self.after(0, self._afficher_influenceurs)
+
+    def _afficher_influenceurs(self):
+        if not self._influenceurs:
+            return
+        self.cb_influenceur.configure(values=[AUCUN_INFLUENCEUR] + list(self._influenceurs))
+        self.cadre_inf.grid()
+        self._montrer_influenceur_du_film()
+
+    def _montrer_influenceur_du_film(self):
+        choix = getattr(self.film, "influenceur", None) or {}
+        lib = next((k for k, v in self._influenceurs.items() if choix and v["id"] == choix.get("id")), None)
+        self.v_influenceur.set(lib or (choix.get("nom") if choix else AUCUN_INFLUENCEUR))
+
+    def _choisir_influenceur(self):
+        self.film.influenceur = dict(self._influenceurs.get(self.v_influenceur.get()) or {})
+        if self.film.dossier:
+            self.film.enregistrer()
 
     # -- 2. Personnages et lieux ----------------------------------------------------------
     def _onglet_elements(self):
@@ -448,6 +494,8 @@ class Application(tk.Tk):
         self.v_vol_musique.set(film.volume_musique)
         self.v_short.set(film.short)
         self.v_incrustes.set(film.sous_titres_incrustes)
+        if getattr(self, "_influenceurs", None) is not None:
+            self._montrer_influenceur_du_film()
         self._rafraichir()
         if film.dossier:
             self._sauver_reglages(dernier_film=str(film.dossier))

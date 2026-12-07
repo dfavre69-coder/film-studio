@@ -46,6 +46,7 @@ class Reglages:
     comfy_url: str = "http://127.0.0.1:8188"
     comfy_workflow_video: str = ""         # nom du workflow importé (dossier workflows)
     comfy_workflow_image: str = ""         # facultatif : workflow texte → image, pour se passer de ChatGPT
+    influenceurs_dossier: str = ""         # dossier d'Influenceurs IA Studio (trouvé tout seul)
     klein_fiches: bool = True              # images locales : FLUX.2 Klein part des fiches des personnages (ressemblance)
     comfy_delai_minutes: int = 40          # abandon d'un rendu au-delà
     comfy_liberer_vram: bool = True        # vide la mémoire de ComfyUI avant les voix ou Ollama

@@ -26,6 +26,8 @@ def reglages_pour(film: Film, nom: str, r: Reglages) -> Reglages:
     ref = film.chemin(perso.voix_reference) if perso.voix_reference else None
     if ref and ref.exists():
         changements.update(tts_voix_reference=str(ref), tts_texte_reference=perso.voix_texte)
+        if "base" not in r.tts_modele.lower():     # cloner une voix demande un modèle « Base »
+            changements["tts_modele"] = r.tts_modele.replace("CustomVoice", "Base")
     if perso.voix_locuteur:
         changements["tts_locuteur"] = perso.voix_locuteur
     if perso.voix_consigne:

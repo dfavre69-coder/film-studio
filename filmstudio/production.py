@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -355,6 +356,31 @@ class Production:
         return attente
 
     # -- images (fiches et premières images) ------------------------------------------
+    def _fiche_depuis_photo(self, perso, photo: Path, dossier: Path, libelle: str, b: Bilan) -> Path:
+        """Fiche d'un personnage venu d'Influenceurs IA Studio : redessinée dans le style du film d'après sa
+        photo (ChatGPT avec la photo jointe, ou FLUX.2 Klein en local). Sans moyen de la redessiner, la photo
+        elle-même sert de fiche."""
+        consigne = (f"Draw exactly the person of the attached photo (same face, age, skin tone, hair), as a "
+                    f"character reference sheet in the film's style: {self.film.style}. ")
+        if self.r.moteur_images == "chatgpt":
+            return self._dessiner_sans_doublon(
+                f"perso_{perso.id}", dossier, libelle,
+                prompt_reference_personnage(self.film, perso).replace("$imagegen ", "$imagegen " + consigne, 1),
+                prompt_image_comfy(self.film, perso=perso), [photo], "carre", attendus=1, b=b, personnages=[perso])
+        if self._klein_workflow() is not None:
+            pk = (f"Image 1 is a photo of {perso.nom}. " + consigne +
+                  f"Full body, neutral pose, plain light grey background, {perso.apparence}. Only ONE person. No text")
+            try:
+                return self._dessiner_sans_doublon(
+                    f"perso_{perso.id}", dossier, libelle, "", prompt_image_comfy(self.film, perso=perso), [], "carre",
+                    attendus=1, b=b, personnages=[perso], fiches_klein=[(perso, photo)], prompt_klein_=pk)
+            except (comfy.ErreurComfy, ErreurProduction):
+                pass
+        cible = dossier / f"perso_{perso.id}{photo.suffix.lower()}"
+        shutil.copyfile(photo, cible)
+        b.faits.append(f"{perso.nom} : la photo d'Influenceurs IA Studio sert de fiche")
+        return cible
+
     def _klein_workflow(self):
         """Le workflow FLUX.2 Klein installé (texte → image), si les fiches peuvent lui être jointes."""
         if self.r.moteur_images != "comfyui" or not self.r.klein_fiches or getattr(self, "_klein_ko", None):
@@ -531,7 +557,10 @@ class Production:
             self.verifier_arret()
             libelle = f"Référence {n}/{len(taches)} ({el.nom})"
             try:
-                if genre == "perso":
+                photo = self.film.chemin(el.photo) if genre == "perso" and getattr(el, "photo", "") else None
+                if photo is not None and photo.exists():
+                    f = self._fiche_depuis_photo(el, photo, dossier, libelle, b)
+                elif genre == "perso":
                     f = self._dessiner_sans_doublon(
                         f"perso_{el.id}", dossier, libelle, prompt_reference_personnage(self.film, el),
                         prompt_image_comfy(self.film, perso=el), [], "carre", attendus=1, b=b, personnages=[el])

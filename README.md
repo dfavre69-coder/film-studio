@@ -54,6 +54,16 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 3. Dans l'onglet **4. Production**, cliquez sur **▶ Tout produire**.
 4. **Regarder le film**.
 
+## Personnages d'Influenceurs IA Studio
+
+Si [Influenceurs IA Studio](https://github.com/dfavre69-coder/influenceurs-ia-studio) est installé sur la machine, Film Studio le trouve tout seul et l'onglet « 1. Histoire » propose : **Avec un personnage d'Influenceurs IA Studio**. L'influenceur choisi :
+
+- est imposé à Claude comme l'un des personnages principaux du découpage, avec son nom ;
+- garde son visage : sa fiche est redessinée dans le style du film **d'après son portrait** (ChatGPT avec la photo jointe, ou FLUX.2 Klein en local ; à défaut, la photo sert de fiche) ;
+- parle avec **sa propre voix** : l'extrait de référence de l'influenceur est cloné par Qwen3-TTS (un modèle « Base » est pris automatiquement pour ses répliques).
+
+La base d'Influenceurs IA Studio est seulement lue ; le portrait et la voix sont copiés dans le dossier du film.
+
 ## Personnages en double
 
 **Prévenir** : au découpage, Claude écrit pour chaque plan le nombre exact de personnages visibles et la place de chacun (« exactly one character in the frame: Léon, standing on the right; the left side shows the open doorway »). Cette mise en place ouvre le prompt de chaque première image, ChatGPT comme ComfyUI.

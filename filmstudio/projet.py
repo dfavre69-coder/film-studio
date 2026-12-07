@@ -63,6 +63,8 @@ class Personnage:
     voix_texte: str = ""         # ce qui est dit dans l'extrait
     voix_locuteur: str = ""      # voix prédéfinie (modèles CustomVoice)
     voix_consigne: str = ""      # consigne de style (modèles CustomVoice)
+    photo: str = ""              # photo de départ de la fiche (influenceur d'Influenceurs IA Studio)
+    source: str = ""             # d'où vient le personnage (ex. « Influenceurs IA Studio #12 »)
 
     @classmethod
     def depuis(cls, d: dict) -> "Personnage":
@@ -161,6 +163,7 @@ class Film:
     sous_titres_incrustes: bool = False   # sous-titres mot à mot dans l'image (indispensable en Short)
     publication: dict = field(default_factory=dict)   # titre, description, hashtags (écrits par l'IA)
     production_en_cours: bool = False   # « Tout produire » lancé et pas terminé : reprise à la prochaine ouverture
+    influenceur: dict = field(default_factory=dict)   # personnage imposé venu d'Influenceurs IA Studio
     personnages: list[Personnage] = field(default_factory=list)
     lieux: list[Lieu] = field(default_factory=list)
     plans: list[Plan] = field(default_factory=list)
