@@ -220,9 +220,10 @@ class Application(tk.Tk):
                                            width=44, values=[AUCUN_INFLUENCEUR], height=25)
         self.cb_influenceur.pack(side="left", padx=6)
         self.cb_influenceur.bind("<<ComboboxSelected>>", lambda e: self._choisir_influenceur())
-        ttk.Label(self.cadre_inf, text="(son portrait pour sa fiche, sa voix pour ses répliques)",
-                  foreground="#555").pack(side="left")
-        self.cadre_inf.grid_remove()
+        ttk.Button(self.cadre_inf, text="Dossier…", command=self._dossier_influenceurs).pack(side="left", padx=(0, 6))
+        self.l_inf = ttk.Label(self.cadre_inf, text="recherche d'Influenceurs IA Studio sur cet ordinateur…",
+                               foreground="#555")
+        self.l_inf.pack(side="left")
         self._influenceurs = {}
         threading.Thread(target=self._chercher_influenceurs, daemon=True).start()
         self.v_production_auto = tk.BooleanVar(value=self.r.production_auto)
@@ -231,24 +232,46 @@ class Application(tk.Tk):
                         command=lambda: self._sauver_reglages(production_auto=bool(self.v_production_auto.get()))
                         ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
-    def _chercher_influenceurs(self):
+    def _chercher_influenceurs(self, dossier: str = ""):
         try:
-            inst = influenceurs.installations(self.r.influenceurs_dossier)
+            inst = influenceurs.installations(dossier or self.r.influenceurs_dossier)
             if not inst:
+                self.after(0, lambda: self.l_inf.configure(
+                    text="Influenceurs IA Studio introuvable : indiquez son dossier avec « Dossier… »"))
                 return
             liste = influenceurs.lister(inst[0])
-        except Exception:
+        except Exception as e:
+            msg = f"lecture d'Influenceurs IA Studio impossible : {e}"
+            self.after(0, lambda: self.l_inf.configure(text=msg))
             return
         self._influenceurs = {influenceurs.libelle(i): influenceurs.choix_pour_film(inst[0], i) for i in liste}
         if str(inst[0]) != self.r.influenceurs_dossier:
             self.after(0, lambda: self._sauver_reglages(influenceurs_dossier=str(inst[0])))
-        self.after(0, self._afficher_influenceurs)
+        n, ou = len(liste), str(inst[0])
+        self.after(0, lambda: self._afficher_influenceurs(f"{n} personnage(s) avec portrait — {ou}"))
 
-    def _afficher_influenceurs(self):
-        if not self._influenceurs:
+    def _dossier_influenceurs(self):
+        from tkinter import filedialog
+        d = filedialog.askdirectory(title="Dossier d'Influenceurs IA Studio (celui qui contient app.py)")
+        if not d:
             return
+        if not influenceurs.installations(d) or influenceurs.installations(d)[0] != Path(d).resolve():
+            if (Path(d) / "core" / "jobs.py").is_file():
+                messagebox.showwarning("Film Studio", "C'est bien Influenceurs IA Studio, mais il n'a encore jamais "
+                                       "été lancé depuis ce dossier : pas de dossier « data », donc pas encore "
+                                       "d'influenceurs.\n\nLancez-le une fois (lancer.bat) pour créer les 60 "
+                                       "influenceurs, ou choisissez le dossier depuis lequel vous le lancez "
+                                       "d'habitude.")
+            else:
+                messagebox.showwarning("Film Studio", "Ce dossier ne contient pas Influenceurs IA Studio "
+                                                      "(core\\jobs.py introuvable).")
+            return
+        self.l_inf.configure(text="lecture…")
+        threading.Thread(target=self._chercher_influenceurs, args=(d,), daemon=True).start()
+
+    def _afficher_influenceurs(self, info: str = ""):
         self.cb_influenceur.configure(values=[AUCUN_INFLUENCEUR] + list(self._influenceurs))
-        self.cadre_inf.grid()
+        self.l_inf.configure(text=info)
         self._montrer_influenceur_du_film()
 
     def _montrer_influenceur_du_film(self):

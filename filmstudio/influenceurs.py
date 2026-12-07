@@ -14,7 +14,10 @@ from .projet import Film, Personnage, identifiant
 
 
 def _est_installation(d: Path) -> bool:
-    return (d / "data" / "studio.db").is_file() and (d / "core" / "jobs.py").is_file()
+    try:
+        return (d / "data" / "studio.db").is_file() and (d / "core" / "jobs.py").is_file()
+    except OSError:
+        return False
 
 
 def installations(dossier_prefere: str = "") -> list[Path]:
@@ -37,8 +40,11 @@ def installations(dossier_prefere: str = "") -> list[Path]:
     racines += [home, home / "Documents", home / "Desktop", home / "Bureau"]
     for r in racines:
         for motif in ("*influenceur*", "*/*influenceur*", "*/*/*influenceur*"):
-            for p in glob.glob(str(r / motif)):
-                ajouter(p)
+            try:
+                for p in glob.glob(str(r / motif)):
+                    ajouter(p)
+            except OSError:
+                continue
             if len(trouves) >= 10:
                 break
     trouves.sort(key=lambda p: (p / "data" / "studio.db").stat().st_mtime, reverse=True)
@@ -50,7 +56,7 @@ def installations(dossier_prefere: str = "") -> list[Path]:
 def lister(installation: Path) -> list[dict]:
     """Influenceurs qui ont un portrait (lecture seule de la base de l'appli)."""
     db = Path(installation) / "data" / "studio.db"
-    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=10)
+    con = sqlite3.connect(str(db), timeout=10)      # simple lecture (SELECT), compatible avec le mode WAL
     con.row_factory = sqlite3.Row
     try:
         lignes = con.execute("SELECT * FROM influencers WHERE portrait IS NOT NULL AND portrait != '' "
