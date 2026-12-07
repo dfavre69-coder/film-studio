@@ -214,9 +214,9 @@ def graphe_klein_reference(graphe_t2i: dict, references: list[str], prompt: str,
     for n, ref in enumerate(references):
         b = 10 + n * 10
         g[str(b)] = {"class_type": "LoadImage", "inputs": {"image": ref}}
-        g[str(b + 1)] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [str(b), 0], "upscale_method": "lanczos",
-                                                                           "megapixels": 1.0}}
-        g[str(b + 2)] = {"class_type": "VAEEncode", "inputs": {"pixels": [str(b + 1), 0], "vae": ["3", 0]}}
+        # (fiches déjà réduites à ~1 mégapixel avant l'envoi : aucun nœud de redimensionnement, dont les
+        #  entrées changent d'une version de ComfyUI à l'autre)
+        g[str(b + 2)] = {"class_type": "VAEEncode", "inputs": {"pixels": [str(b), 0], "vae": ["3", 0]}}
         g[str(b + 3)] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": pos, "latent": [str(b + 2), 0]}}
         g[str(b + 4)] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": neg, "latent": [str(b + 2), 0]}}
         pos, neg = [str(b + 3), 0], [str(b + 4), 0]
@@ -357,7 +357,7 @@ class Production:
     # -- images (fiches et premières images) ------------------------------------------
     def _klein_workflow(self):
         """Le workflow FLUX.2 Klein installé (texte → image), si les fiches peuvent lui être jointes."""
-        if self.r.moteur_images != "comfyui" or not self.r.klein_fiches:
+        if self.r.moteur_images != "comfyui" or not self.r.klein_fiches or getattr(self, "_klein_ko", None):
             return None
         if "FLUX.2_Klein_4B" not in comfy.lister_workflows("image"):
             return None
@@ -369,7 +369,18 @@ class Production:
     def _dessiner_klein(self, cle: str, dossier: Path, libelle: str, wf, prompt: str, fiches: list) -> Path:
         client = self.comfy_pret()
         largeur, hauteur = comfy.arrondir(self.film.largeur, 16), comfy.arrondir(self.film.hauteur, 16)
-        noms = [client.envoyer_image(f) for _, f in fiches]
+        from PIL import Image
+        tmp = self.film.sous_dossier("_fiches_klein")
+        noms = []
+        for p, f in fiches:              # fiche réduite à ~1 mégapixel, côtés multiples de 16
+            with Image.open(f) as im:
+                im = im.convert("RGB")
+                k = min(1.0, (1_000_000 / (im.width * im.height)) ** 0.5)
+                w, h = max(16, int(im.width * k) // 16 * 16), max(16, int(im.height * k) // 16 * 16)
+                cible = tmp / f"{Path(f).stem}_{w}x{h}.png"
+                if not cible.exists():
+                    im.resize((w, h), Image.LANCZOS).save(cible)
+            noms.append(client.envoyer_image(cible))
         graphe = graphe_klein_reference(wf.graphe, noms, prompt, largeur, hauteur, random.randint(1, 2**31 - 1))
         self.etat(f"{libelle} : FLUX.2 Klein part des fiches de " + ", ".join(p.nom for p, _ in fiches) + "…")
         try:
@@ -395,7 +406,16 @@ class Production:
         if moteur == "comfyui" and fiches_klein and prompt_klein_:
             wf_klein = self._klein_workflow()
             if wf_klein is not None:
-                return self._dessiner_klein(cle, dossier, libelle, wf_klein, prompt_klein_, fiches_klein)
+                try:
+                    return self._dessiner_klein(cle, dossier, libelle, wf_klein, prompt_klein_, fiches_klein)
+                except Arrete:
+                    raise
+                except Exception as e:
+                    if "validation" not in str(e).lower() and "klein" not in str(e).lower():
+                        raise              # incident passager (ComfyUI arrêté…) : reprise habituelle
+                    # workflow refusé par cette version de ComfyUI : on n'insiste pas, images sans fiches
+                    self._klein_ko = str(e).splitlines()[0][:160]
+                    self.etat(f"FLUX.2 Klein avec fiches refusé ({self._klein_ko}) : images faites sans fiches")
         if moteur == "chatgpt":
             def attente(s):
                 self.etat(f"{libelle} : ChatGPT dessine… {int(s)} s")
@@ -570,6 +590,10 @@ class Production:
             plan.image = self.film.relatif(f)
             self.sauver()
             b.faits.append(f"Première image du plan {i + 1}")
+        if getattr(self, "_klein_ko", None) and not getattr(self, "_klein_signale", False):
+            self._klein_signale = True
+            b.faits.append(f"FLUX.2 Klein avec fiches refusé par ComfyUI ({self._klein_ko}) : "
+                           "premières images faites avec le workflow habituel")
         return b
 
     # -- voix ----------------------------------------------------------------------
@@ -875,6 +899,9 @@ class Production:
             self.arret.wait(min(1.0, reste))
 
     def _tout_une_fois(self, exporter: bool = True) -> tuple[Path | None, Bilan]:
+        """Une passe de production, étape par étape. Une étape qui n'a pas entièrement réussi ARRÊTE la passe :
+        on ne rend pas de vidéos tant que toutes les images ne sont pas là, on ne monte pas tant que tous les
+        plans ne sont pas rendus. La reprise automatique refait ensuite l'étape en échec."""
         b = Bilan()
         if self.r.moteur_images != "manuel":
             b.ajouter(self.references())
@@ -884,15 +911,24 @@ class Production:
             if ok:
                 b.faits.append(message)
             else:
-                # Toutes les images doivent exister : on réessaiera celles qui manquent à la prochaine passe
-                b.problemes.append(message + " (nouvel essai automatique)")
+                b.problemes.append(message + " — étape suivante en attente (nouvel essai automatique)")
                 b.reprise = b.reprise or DELAI_IMAGES_MANQUANTES
-        b.ajouter(self.voix())
-        # Les plans dont l'image manque encore sont laissés pour la prochaine passe (pas d'erreur en double)
-        prets = [i for i, p in enumerate(self.film.plans) if p.enchainer or (p.image and self.film.chemin(p.image).exists())]
-        b.ajouter(self.videos(prets))
+                return None, b
+        bv = self.voix()
+        b.ajouter(bv)
+        if bv.problemes:
+            b.problemes.append("Voix incomplètes — rendu des vidéos en attente (nouvel essai automatique)")
+            b.reprise = b.reprise or DELAI_IMAGES_MANQUANTES
+            return None, b
+        b.ajouter(self.videos())
         complet = all(p.prise for p in self.film.plans)
-        if exporter and any(p.prise for p in self.film.plans) and (complet or not b.reprise):
+        if not complet:
+            manque = [str(i + 1) for i, p in enumerate(self.film.plans) if not p.prise]
+            b.problemes.append(f"Plans sans vidéo : {', '.join(manque[:30])}{'…' if len(manque) > 30 else ''} — "
+                               "montage en attente (nouvel essai automatique)")
+            b.reprise = b.reprise or DELAI_IMAGES_MANQUANTES
+            return None, b
+        if exporter:
             chemin, b2 = self.exporter()
             b.ajouter(b2)
             return chemin, b

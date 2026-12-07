@@ -50,7 +50,9 @@ def test_images_impossibles_signalees(faux, tmp_path, monkeypatch):
     film, prod, attentes = _prod(faux, tmp_path, monkeypatch)
     chemin, b = prod.tout()
     assert chemin is None                     # pas de film incomplet monté en douce
-    assert len(attentes) == production.REPRISES_SANS_PROGRES
+    # aucune vidéo n'est rendue tant que des images manquent : aucune passe ne progresse
+    assert len(attentes) == production.REPRISES_SANS_PROGRES - 1
+    assert all(not p.prise for p in film.plans)
     assert any(p.startswith("Images manquantes") for p in b.problemes), b.texte()
     assert any("plans sans vidéo" in p for p in b.problemes)
 

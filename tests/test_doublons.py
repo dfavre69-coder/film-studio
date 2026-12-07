@@ -127,3 +127,43 @@ def test_klein_part_des_fiches(faux, tmp_path, monkeypatch):
     vus.clear()
     prod.images(forcer=True)
     assert not vus
+
+
+def test_klein_refuse_repli_sans_fiches(faux, tmp_path, monkeypatch):
+    film, prod = _prod(faux, tmp_path, monkeypatch)
+    prod.references()
+    comfy.enregistrer_workflow(comfy.Workflow("FLUX.2_Klein_4B", "image", WORKFLOW_IMAGE,
+                                              comfy.deviner_carte(WORKFLOW_IMAGE, "image")))
+    essais = []
+
+    def klein(self, *a):
+        essais.append(1)
+        raise comfy.ErreurComfy("Prompt outputs failed validation — nœud 11 (ImageScaleToTotalPixels) : "
+                                "Required input is missing resolution_steps")
+    monkeypatch.setattr(Production, "_dessiner_klein", klein)
+    b = prod.images()
+    assert not b.problemes, b.texte()                    # toutes les images faites quand même
+    assert len(essais) == 1                              # Klein n'est essayé qu'une fois
+    assert any("Klein avec fiches refusé" in f for f in b.faits)
+
+
+def test_graphe_klein_sans_redimensionnement():
+    from filmstudio.production import graphe_klein_reference
+    t2i = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "k.safetensors"}},
+           "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "q.safetensors"}},
+           "3": {"class_type": "VAELoader", "inputs": {"vae_name": "v.safetensors"}}}
+    g = graphe_klein_reference(t2i, ["a.png"], "p", 1024, 576, 1)
+    assert not any("Scale" in n["class_type"] for n in g.values())
+
+
+def test_une_etape_ratee_arrete_la_passe(faux, tmp_path, monkeypatch):
+    film, prod = _prod(faux, tmp_path, monkeypatch)
+    from filmstudio.production import Bilan
+    appels = []
+    monkeypatch.setattr(Production, "references", lambda self: Bilan())
+    monkeypatch.setattr(Production, "images", lambda self, *a, **k: Bilan())
+    monkeypatch.setattr(Production, "verification_images", lambda self: (False, "Images manquantes : plans 2"))
+    monkeypatch.setattr(Production, "voix", lambda self, *a, **k: appels.append("voix") or Bilan())
+    monkeypatch.setattr(Production, "videos", lambda self, *a, **k: appels.append("videos") or Bilan())
+    chemin, b = prod._tout_une_fois()
+    assert chemin is None and b.reprise and not appels       # ni voix ni vidéos tant que les images manquent

@@ -60,6 +60,8 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 
 **Ressemblance avec FLUX.2 Klein** : si le workflow FLUX.2 Klein est installé et que les images sont faites en local, les plans à un ou deux personnages partent de leurs fiches de référence (visage, couleurs, vêtements gardés d'un plan à l'autre), avec la consigne « chaque personnage n'apparaît qu'une seule fois ». Réglage `klein_fiches` (vrai par défaut) dans config.json.
 
+Si la version de ComfyUI refuse le workflow Klein avec fiches, l'appli n'insiste pas : les premières images sont faites avec le workflow habituel (signalé dans le bilan).
+
 **Rattraper** :
 
 Les modèles d'image (ChatGPT comme ComfyUI) dessinent parfois deux fois le même personnage. Chaque fiche de personnage et chaque première image de plan est vérifiée automatiquement : les visages sont détectés (YuNet) et comparés entre eux et avec les fiches des personnages du plan (SFace). Modèles OpenCV d'environ 39 Mo, téléchargés une fois dans le dossier des réglages.
