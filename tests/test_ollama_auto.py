@@ -93,7 +93,7 @@ def test_modele_cloud(serveur, monkeypatch):
     monkeypatch.setattr(ollama, "vram_mo", lambda: 10240)
     r = Reglages(moteur_scenario="ollama", ollama_url=serveur)          # réglages par défaut : auto + cloud
     assert ia.generer("prompt", r) == '{"plans": []}'
-    assert FauxOllama.demandes == ["gemma4:31b-cloud"]
+    assert FauxOllama.demandes == ["deepseek-v4-flash:cloud"]
     assert "format" not in FauxOllama.corps[0]                          # non accepté par les modèles cloud
 
 
@@ -104,5 +104,14 @@ def test_cloud_sans_compte_repli_local(serveur, monkeypatch):
     FauxOllama.refus = "unauthorized: run 'ollama signin'"
     etats = []
     assert ia.generer("prompt", Reglages(moteur_scenario="ollama", ollama_url=serveur), etats.append) == '{"plans": []}'
-    assert FauxOllama.demandes == ["gemma4:31b-cloud", "gemma4:e4b"] and ouvert
+    assert FauxOllama.demandes == ["deepseek-v4-flash:cloud", "gemma4:e4b"] and ouvert
     assert any("connectez-vous" in e for e in etats)
+
+
+def test_cloud_refuse_modele_suivant(serveur, monkeypatch):
+    """Modèle réservé à l'offre payante : le modèle cloud suivant est essayé."""
+    monkeypatch.setattr(ollama, "vram_mo", lambda: 10240)
+    FauxOllama.refus = "403 Forbidden: this model requires a subscription"
+    ia.generer("prompt", Reglages(moteur_scenario="ollama", ollama_url=serveur))
+    assert FauxOllama.demandes[:3] == ["deepseek-v4-flash:cloud", "qwen3.5:cloud", "gpt-oss:120b-cloud"]
+    assert FauxOllama.demandes[-1] == "gemma4:e4b"                 # tous refusés : modèle local

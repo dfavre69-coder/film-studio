@@ -203,6 +203,170 @@ def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6, duree_max: f
 
 
 # ---------------------------------------------------------------------------
+# Longs films : découpage en deux temps (plan d'ensemble, puis séquence par séquence)
+# ---------------------------------------------------------------------------
+TAILLE_LOT = 20      # au-delà, un seul appel donne souvent bien moins de plans que demandé
+
+ETAPE_ENSEMBLE = """
+
+=== ÉTAPE 1 SUR 2 : PLAN D'ENSEMBLE (n'écris PAS encore les plans) ===
+Le film fait {n} plans : trop pour une seule réponse. Conçois d'abord le film entier. Réponds UNIQUEMENT avec ce JSON :
+{{"titre": "...", "publication": {{...comme décrit plus haut...}},
+  "personnages": [...comme décrit plus haut, TOUS les personnages du film...],
+  "lieux": [...comme décrit plus haut, TOUS les lieux du film...],
+  "sequences": [{{"titre": "titre court", "resume": "4 à 6 phrases : ce qui se passe, qui fait et dit quoi, comment ça se termine",
+                  "lieux": ["noms"], "personnages": ["noms"], "nb_plans": 12}}]}}
+Entre {nmin} et {nmax} séquences de 8 à 20 plans ; la SOMME des nb_plans vaut EXACTEMENT {n}. L'histoire complète,
+du début à la fin, doit tenir dans ces séquences."""
+
+ETAPE_SEQUENCE = """
+
+=== ÉTAPE 2 : SÉQUENCE {k} SUR {total} ===
+Le film est déjà conçu. Personnages et lieux (garde EXACTEMENT ces noms, n'en invente pas d'autres) :
+{elements}
+
+Déroulé du film :
+{deroule}
+
+Écris maintenant UNIQUEMENT la séquence {k} « {titre} » : {resume}
+{suite}Écris EXACTEMENT {m} plans, dans l'ordre, au format des plans décrit plus haut.
+Réponds UNIQUEMENT avec ce JSON : {{"plans": [ ... {m} plans ... ]}}"""
+
+
+def _repartir(sequences: list[dict], n: int) -> list[dict]:
+    """Ajuste le nombre de plans des séquences pour faire exactement n, au plus TAILLE_LOT par appel."""
+    seqs = [s for s in sequences if isinstance(s, dict)] or [{"titre": "Film", "resume": "", "nb_plans": n}]
+    voulus = [max(1, int(_nombre(s.get("nb_plans"), n / len(seqs), 1, 200))) for s in seqs]
+    total = sum(voulus)
+    parts = [max(1, round(v * n / total)) for v in voulus]
+    i = 0
+    while sum(parts) != n:                      # arrondis : on corrige une séquence à la fois
+        j = i % len(parts)
+        if sum(parts) > n and parts[j] > 1:
+            parts[j] -= 1
+        elif sum(parts) < n:
+            parts[j] += 1
+        i += 1
+    out = []
+    for s, m in zip(seqs, parts):               # séquence trop longue pour un appel : coupée en morceaux
+        morceaux = -(-m // TAILLE_LOT)
+        for q in range(morceaux):
+            taille = m // morceaux + (1 if q < m % morceaux else 0)
+            titre = _txt(s.get("titre")) + (f" ({q + 1}/{morceaux})" if morceaux > 1 else "")
+            out.append({**s, "titre": titre, "nb_plans": taille})
+    return out
+
+
+def _appel_json(prompt: str, reglages: Reglages, etat, arret, quoi: str, essais: int = 3):
+    """Un appel à l'IA dont on attend du JSON ; refait en cas de réponse illisible ou d'incident passager."""
+    derniere = None
+    for n in range(1, essais + 1):
+        try:
+            return extraire_json(generer(prompt, reglages, etat, arret))
+        except ReponseIllisible as e:
+            derniere = e
+        except Exception as e:                       # incident de l'outil (Claude Code, Ollama)
+            if getattr(e, "bloquante", False) or type(e).__name__ in ("Arrete", "ErreurCloud"):
+                raise
+            derniere = e
+        if etat and n < essais:
+            etat(f"{quoi} : nouvel essai ({n + 1}/{essais}) après « {str(derniere)[:80]} »")
+    raise derniere
+
+
+def _cache_decoupage(cle: str) -> Path:
+    from .config import dossier_config
+    d = dossier_config() / "decoupages_en_cours"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{cle}.json"
+
+
+def ecrire_decoupage(film: Film, pitch: str, nb_plans: int, duree_plan: float, duree_max: float,
+                     reglages: Reglages, etat: Callable[[str], None] | None = None,
+                     arret: threading.Event | None = None) -> str:
+    """Écrit le découpage. Jusqu'à TAILLE_LOT plans : un seul appel. Au-delà : un plan d'ensemble (personnages,
+    lieux, séquences), puis chaque séquence séparément, en rappelant la fin de la précédente. Renvoie le JSON
+    complet, comme une réponse en un seul appel."""
+    base = construire_prompt(film, pitch, nb_plans, duree_plan, duree_max)
+    if nb_plans <= TAILLE_LOT:
+        return json.dumps(_appel_json(base, reglages, etat, arret, "Découpage"), ensure_ascii=False)
+
+    def dire(m):
+        if etat:
+            etat(m)
+    # Avancement gardé sur disque : après un échec ou un arrêt, on repart de la dernière séquence écrite
+    import hashlib
+    cache = _cache_decoupage(hashlib.sha1(base.encode("utf-8")).hexdigest()[:16])
+    try:
+        etat_cache = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    except (OSError, ValueError):
+        etat_cache = {}
+
+    def sauver():
+        cache.write_text(json.dumps(etat_cache, ensure_ascii=False), encoding="utf-8")
+
+    ensemble = etat_cache.get("ensemble")
+    if ensemble:
+        dire(f"Reprise du découpage : plan d'ensemble et {len(etat_cache.get('lots') or [])} séquence(s) déjà écrits.")
+    else:
+        dire(f"Long film ({nb_plans} plans) : plan d'ensemble d'abord…")
+        nseq = max(2, round(nb_plans / 14))
+        ensemble = _appel_json(base + ETAPE_ENSEMBLE.format(n=nb_plans, nmin=max(2, nseq - 2), nmax=nseq + 3),
+                               reglages, etat, arret, "Plan d'ensemble")
+        if not isinstance(ensemble, dict):
+            raise ReponseIllisible("Le plan d'ensemble n'est pas un objet JSON.")
+        etat_cache = {"ensemble": ensemble, "lots": []}
+        sauver()
+    sequences = _repartir(ensemble.get("sequences") or [], nb_plans)
+    elements = json.dumps(
+        {"personnages": [{"nom": p.get("nom"), "apparence": p.get("apparence")}
+                         for p in ensemble.get("personnages") or [] if isinstance(p, dict)],
+         "lieux": [l.get("nom") for l in ensemble.get("lieux") or [] if isinstance(l, dict)]}, ensure_ascii=False)
+    deroule = "\n".join(f"{i}. {_txt(s.get('titre'))} ({s['nb_plans']} plans) : {_txt(s.get('resume'))}"
+                        for i, s in enumerate(sequences, 1))
+    plans: list = []
+    lots = etat_cache.setdefault("lots", [])
+    for k, s in enumerate(sequences, 1):
+        m = s["nb_plans"]
+        if k <= len(lots):                          # séquence déjà écrite lors d'un essai précédent
+            plans += lots[k - 1]
+            continue
+        suite = ""
+        if plans:
+            fin = plans[-2:]
+            suite = ("La séquence précédente se termine par ces plans (enchaîne naturellement) :\n"
+                     + json.dumps(fin, ensure_ascii=False)[:1500] + "\n")
+        demande = base + ETAPE_SEQUENCE.format(k=k, total=len(sequences), elements=elements, deroule=deroule,
+                                               titre=_txt(s.get("titre")), resume=_txt(s.get("resume")),
+                                               suite=suite, m=m)
+        recus: list = []
+        for essai in (1, 2):
+            dire(f"Séquence {k}/{len(sequences)} « {_txt(s.get('titre'))} » : {m} plans"
+                 + (" (plans manquants redemandés)" if essai == 2 else "") + "…")
+            d = _appel_json(demande, reglages, etat, arret, f"Séquence {k}")
+            lot = d.get("plans") if isinstance(d, dict) else d if isinstance(d, list) else []
+            recus += [p for p in (lot or []) if isinstance(p, dict)]
+            if len(recus) >= m * 0.8:
+                break
+            demande = base + ETAPE_SEQUENCE.format(
+                k=k, total=len(sequences), elements=elements, deroule=deroule, titre=_txt(s.get("titre")),
+                resume=_txt(s.get("resume")), m=m - len(recus),
+                suite="Les plans suivants de cette séquence sont déjà écrits ; écris ceux qui viennent APRÈS :\n"
+                      + json.dumps(recus[-2:], ensure_ascii=False)[:1500] + "\n")
+        plans += recus[:m]
+        lots.append(recus[:m])
+        sauver()
+    dire(f"Découpage assemblé : {len(plans)} plans sur {nb_plans} demandés.")
+    complet = {k: v for k, v in ensemble.items() if k != "sequences"}
+    complet["plans"] = plans
+    try:
+        cache.unlink()
+    except OSError:
+        pass
+    return json.dumps(complet, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
 # Envoi du prompt à une IA
 # ---------------------------------------------------------------------------
 def generer(prompt: str, reglages: Reglages, etat: Callable[[str], None] | None = None,
@@ -218,8 +382,8 @@ def generer(prompt: str, reglages: Reglages, etat: Callable[[str], None] | None 
     if reglages.moteur_scenario == "ollama":
         from . import ollama
 
-        def ecrire(cloud=None):
-            modele = ollama.preparer(reglages, etat, arret, cloud)
+        def ecrire(cloud=None, modele_cloud=""):
+            modele = ollama.preparer(reglages, etat, arret, cloud, modele_cloud)
             r = reglages.copie(ollama_modele=modele)
 
             def progression(texte, stats):
@@ -228,16 +392,25 @@ def generer(prompt: str, reglages: Reglages, etat: Callable[[str], None] | None 
                          + (" (réflexion)" if stats.reflexion else ""))
             return ollama.generer(prompt, r, progression, arret)
 
-        try:
+        if not (reglages.ollama_auto and reglages.ollama_cloud):
             return ecrire()
-        except ollama.ErreurCloud as e:
-            m = str(e).lower()
-            if any(k in m for k in ("unauthorized", "401", "signin", "sign in")):
-                ollama.ouvrir_connexion()
+        essais = [reglages.ollama_modele_cloud] + [m for m in ollama.CLOUD_SECOURS if m != reglages.ollama_modele_cloud]
+        derniere = None
+        for mc in essais:
+            try:
+                return ecrire(True, mc)
+            except ollama.ErreurCloud as e:
+                derniere = e
+                m = str(e).lower()
+                if any(k in m for k in ("unauthorized", "401", "signin", "sign in")):
+                    ollama.ouvrir_connexion()
+                    if etat:
+                        etat("Modèle cloud : connectez-vous à votre compte ollama.com dans la fenêtre ouverte. "
+                             "En attendant, découpage avec un modèle local.")
+                    break
                 if etat:
-                    etat("Modèle cloud : connectez-vous à votre compte ollama.com dans la fenêtre ouverte. "
-                         "En attendant, découpage avec un modèle local.")
-            elif etat:
-                etat(f"Modèle cloud indisponible ({str(e)[:120]}) : découpage avec un modèle local.")
-            return ecrire(cloud=False)
+                    etat(f"Modèle cloud {mc} indisponible ({str(e)[:100]}) : essai suivant…")
+        if etat and derniere is not None:
+            etat("Aucun modèle cloud disponible : découpage avec un modèle local.")
+        return ecrire(cloud=False)
     raise ValueError("Mode copier-coller : copiez le prompt dans votre IA, puis collez sa réponse.")

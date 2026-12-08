@@ -849,11 +849,12 @@ class Application(tk.Tk):
                 "Remplacer le découpage ?", "Le film a déjà des plans. Les remplacer par un nouveau découpage ?\n"
                 "(Les images et vidéos déjà produites restent dans le dossier.)"):
             return
-        prompt = self._prompt()
+        self._prompt()                       # relit l'onglet et enregistre nombre et durée des plans
         r = self.r.copie(moteur_scenario=self.v_moteur_scenario.get())
+        args = (self.film, self.film.pitch, self.r.nb_plans, self.r.duree_plan, self.r.duree_max_plan)
 
         def travail(prod: Production):
-            return ia.generer(prompt, r, prod.etat, prod.arret)
+            return ia.ecrire_decoupage(*args, r, prod.etat, prod.arret)
         self._lancer("Écriture du découpage", travail, self._reponse_ia, exige_dossier=False)
 
     def _reponse_ia(self, texte: str):

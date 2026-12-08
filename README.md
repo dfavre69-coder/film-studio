@@ -58,10 +58,21 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 
 Avec « Ollama » coché pour le découpage, Film Studio choisit le modèle lui-même (case « modèle Ollama choisi tout seul ») :
 
-- **dans le cloud** (case « dans le cloud », par défaut) : `gemma4:31b-cloud`, qui tourne chez Ollama. Rien à télécharger, la carte graphique reste libre pour les images et les vidéos. Il faut un compte gratuit ollama.com (avec des limites d'usage) : si vous n'êtes pas connecté, la fenêtre `ollama signin` s'ouvre et le découpage se fait en attendant avec un modèle local ;
+- **dans le cloud** (case « dans le cloud », par défaut) : `deepseek-v4-flash:cloud` (puis `qwen3.5:cloud` et `gpt-oss:120b-cloud` si le précédent est refusé), qui tourne chez Ollama. Rien à télécharger, la carte graphique reste libre pour les images et les vidéos. Il faut un compte gratuit ollama.com (avec des limites d'usage) : si vous n'êtes pas connecté, la fenêtre `ollama signin` s'ouvre et le découpage se fait en attendant avec un modèle local ;
 - **en local** : le meilleur modèle qui tient dans votre carte graphique (`qwen3.8:27b` à partir de 20 Go, `gemma4:12b` à partir de 12 Go, `gemma4:e4b` à partir de 8 Go), téléchargé au premier découpage avec l'avancement affiché.
 
 Ollama est démarré tout seul s'il est installé mais arrêté. Le modèle cloud se change dans Réglages › Ollama.
+
+## Longs films (plus de 20 plans)
+
+Une IA à qui l'on demande 100 plans d'un coup en écrit souvent bien moins. Au-delà de 20 plans, le découpage se fait en deux temps, quel que soit le moteur (Claude ou Ollama) :
+
+1. **Plan d'ensemble** : titre, tous les personnages, tous les lieux, et les séquences du film (résumé de chacune, nombre de plans ; la somme fait exactement le nombre demandé) ;
+2. **Séquence par séquence** (20 plans au plus par appel), avec le déroulé complet et la fin de la séquence précédente pour enchaîner ; s'il manque des plans, ils sont redemandés.
+
+Le résultat est assemblé en un seul découpage, comme d'habitude.
+
+Robustesse : chaque appel est refait jusqu'à 3 fois si la réponse est illisible ou si l'outil a un incident passager, et l'avancement (plan d'ensemble, séquences déjà écrites) est gardé sur disque : relancer « Écrire le découpage » repart de la séquence qui a échoué. Avec Claude, les outils de Claude Code (écriture de fichiers, commandes…) sont désactivés pour ces appels — sans quoi Claude enregistrait parfois le JSON dans un fichier et ne renvoyait qu'un compte rendu — et la longueur de réponse autorisée est relevée (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`).
 
 ## Personnages d'Influenceurs IA Studio
 

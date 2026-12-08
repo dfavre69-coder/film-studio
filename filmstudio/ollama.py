@@ -125,6 +125,10 @@ def telecharger(url: str, modele: str, progression: Callable[[str], None] | None
                 return
 
 
+# Modèles cloud essayés dans l'ordre si le premier est refusé (offre, quota, retrait du catalogue)
+CLOUD_SECOURS = ["qwen3.5:cloud", "gpt-oss:120b-cloud"]
+
+
 def est_cloud(modele: str) -> bool:
     return modele.endswith("cloud")
 
@@ -149,7 +153,7 @@ def ouvrir_connexion() -> bool:
 
 
 def preparer(reglages: Reglages, etat: Callable[[str], None] | None = None,
-             arret: threading.Event | None = None, cloud: bool | None = None) -> str:
+             arret: threading.Event | None = None, cloud: bool | None = None, modele_cloud: str = "") -> str:
     """Modèle à utiliser : celui des réglages, ou (choix automatique) le meilleur pour cette carte graphique,
     téléchargé s'il manque. Lance Ollama s'il est installé mais arrêté."""
     try:
@@ -164,7 +168,7 @@ def preparer(reglages: Reglages, etat: Callable[[str], None] | None = None,
     if not reglages.ollama_auto and reglages.ollama_modele:
         return reglages.ollama_modele
     if reglages.ollama_cloud if cloud is None else cloud:
-        modele = reglages.ollama_modele_cloud or "gemma4:31b-cloud"
+        modele = modele_cloud or reglages.ollama_modele_cloud or "deepseek-v4-flash:cloud"
         if modele not in installes:          # pour un modèle cloud, « pull » n'enregistre qu'un nom (0 octet)
             try:
                 telecharger(reglages.ollama_url, modele, None, arret)

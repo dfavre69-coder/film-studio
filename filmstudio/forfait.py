@@ -245,11 +245,20 @@ def lire_reponse_claude(sortie: Sortie) -> str:
     raise ErreurForfait("Claude Code a renvoyé une erreur :\n\n" + (_fin(tout) or f"code {sortie.code}"))
 
 
+OUTILS_INTERDITS_TEXTE = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"]
+
+
 def generer_claude(prompt: str, reglages: Reglages, attente: Callable[[float], None] | None = None,
                    arret: threading.Event | None = None, delai: float = DELAI_CLAUDE) -> str:
-    cmd = commande_claude(reglages)
+    """Texte seul : Claude répond directement (sans écrire de fichier ni lancer d'outil, ce qui remplacerait
+    le JSON attendu par un simple compte rendu), avec une réponse longue autorisée."""
+    cmd = commande_claude(reglages) + ["--max-turns", "3", "--disallowedTools", *OUTILS_INTERDITS_TEXTE]
+    env = environnement(CLES_API_CLAUDE)
+    env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")   # abaissé tout seul au plafond du modèle
+    prompt += ("\n\nRéponds directement dans ta réponse, sans utiliser d'outil ni écrire de fichier : "
+               "uniquement le JSON demandé, complet, sans texte autour.")
     with tempfile.TemporaryDirectory(prefix="filmstudio_claude_") as dossier:
-        sortie = executer(cmd, prompt, dossier, environnement(CLES_API_CLAUDE), delai, arret, attente)
+        sortie = executer(cmd, prompt, dossier, env, delai, arret, attente)
     return lire_reponse_claude(sortie)
 
 
