@@ -416,6 +416,15 @@ class FenetreReglages(tk.Toplevel):
         self._ligne(c, 4, "Contexte (jetons)", "ollama_contexte", 10, tk.IntVar)
         self._ligne(c, 5, "Température", "ollama_temperature", 10, tk.DoubleVar)
         self._ligne(c, 6, "Sans « réflexion » (plus rapide)", "ollama_sans_reflexion", genre=tk.BooleanVar)
+        self._ligne(c, 7, "Choisir le modèle tout seul", "ollama_auto", genre=tk.BooleanVar)
+        self._ligne(c, 8, "Modèle dans le cloud", "ollama_cloud", genre=tk.BooleanVar)
+        self._ligne(c, 9, "Modèle cloud", "ollama_modele_cloud", 30)
+        ttk.Label(c, text="Cloud : le modèle tourne chez Ollama (compte gratuit ollama.com, avec des limites "
+                          "d'usage ; « ollama signin » s'ouvre au besoin), rien à télécharger, la carte graphique "
+                          "reste libre. Sinon : le meilleur modèle local pour votre carte (qwen3.8:27b à partir de "
+                          "20 Go, gemma4:12b à partir de 12 Go, gemma4:e4b à partir de 8 Go), téléchargé au premier "
+                          "découpage. Si le cloud est refusé, le modèle local prend le relais.",
+                  wraplength=640, foreground="#555").grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self.after(200, actualiser)
 
     def _onglet_voix(self, nb):

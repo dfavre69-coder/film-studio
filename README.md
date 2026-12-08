@@ -54,6 +54,15 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 3. Dans l'onglet **4. Production**, cliquez sur **▶ Tout produire**.
 4. **Regarder le film**.
 
+## Ollama : modèle choisi tout seul, local ou cloud
+
+Avec « Ollama » coché pour le découpage, Film Studio choisit le modèle lui-même (case « modèle Ollama choisi tout seul ») :
+
+- **dans le cloud** (case « dans le cloud », par défaut) : `gemma4:31b-cloud`, qui tourne chez Ollama. Rien à télécharger, la carte graphique reste libre pour les images et les vidéos. Il faut un compte gratuit ollama.com (avec des limites d'usage) : si vous n'êtes pas connecté, la fenêtre `ollama signin` s'ouvre et le découpage se fait en attendant avec un modèle local ;
+- **en local** : le meilleur modèle qui tient dans votre carte graphique (`qwen3.8:27b` à partir de 20 Go, `gemma4:12b` à partir de 12 Go, `gemma4:e4b` à partir de 8 Go), téléchargé au premier découpage avec l'avancement affiché.
+
+Ollama est démarré tout seul s'il est installé mais arrêté. Le modèle cloud se change dans Réglages › Ollama.
+
 ## Personnages d'Influenceurs IA Studio
 
 Si [Influenceurs IA Studio](https://github.com/dfavre69-coder/influenceurs-ia-studio) est installé sur la machine, Film Studio le trouve tout seul et l'onglet « 1. Histoire » propose : **Avec un personnage d'Influenceurs IA Studio**. L'influenceur choisi :

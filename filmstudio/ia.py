@@ -218,9 +218,26 @@ def generer(prompt: str, reglages: Reglages, etat: Callable[[str], None] | None 
     if reglages.moteur_scenario == "ollama":
         from . import ollama
 
-        def progression(texte, stats):
-            if etat:
-                etat(f"Ollama écrit le découpage… {stats.caracteres} caractères"
-                     + (" (réflexion)" if stats.reflexion else ""))
-        return ollama.generer(prompt, reglages, progression, arret)
+        def ecrire(cloud=None):
+            modele = ollama.preparer(reglages, etat, arret, cloud)
+            r = reglages.copie(ollama_modele=modele)
+
+            def progression(texte, stats):
+                if etat:
+                    etat(f"Ollama ({modele}) écrit le découpage… {stats.caracteres} caractères"
+                         + (" (réflexion)" if stats.reflexion else ""))
+            return ollama.generer(prompt, r, progression, arret)
+
+        try:
+            return ecrire()
+        except ollama.ErreurCloud as e:
+            m = str(e).lower()
+            if any(k in m for k in ("unauthorized", "401", "signin", "sign in")):
+                ollama.ouvrir_connexion()
+                if etat:
+                    etat("Modèle cloud : connectez-vous à votre compte ollama.com dans la fenêtre ouverte. "
+                         "En attendant, découpage avec un modèle local.")
+            elif etat:
+                etat(f"Modèle cloud indisponible ({str(e)[:120]}) : découpage avec un modèle local.")
+            return ecrire(cloud=False)
     raise ValueError("Mode copier-coller : copiez le prompt dans votre IA, puis collez sa réponse.")

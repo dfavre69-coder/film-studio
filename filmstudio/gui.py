@@ -206,6 +206,17 @@ class Application(tk.Tk):
         for cle, nom in MOTEURS_SCENARIO.items():
             ttk.Radiobutton(ia_, text=nom, value=cle, variable=self.v_moteur_scenario,
                             command=self._changer_moteur_scenario).pack(side="left", padx=4)
+        self.v_ollama_auto = tk.BooleanVar(value=self.r.ollama_auto)
+        self.c_ollama_auto = ttk.Checkbutton(
+            ia_, text="modèle Ollama choisi tout seul", variable=self.v_ollama_auto,
+            command=lambda: self._sauver_reglages(ollama_auto=bool(self.v_ollama_auto.get())))
+        self.c_ollama_auto.pack(side="left", padx=(0, 4))
+        self.v_ollama_cloud = tk.BooleanVar(value=self.r.ollama_cloud)
+        ttk.Checkbutton(ia_, text="dans le cloud", variable=self.v_ollama_cloud,
+                        command=lambda: (self._sauver_reglages(ollama_cloud=bool(self.v_ollama_cloud.get())),
+                                         threading.Thread(target=self._modele_ollama_conseille, daemon=True).start())
+                        ).pack(side="left", padx=(0, 4))
+        threading.Thread(target=self._modele_ollama_conseille, daemon=True).start()
         ttk.Separator(ia_, orient="vertical").pack(side="left", fill="y", padx=8)
         self._action(ia_, "Écrire le découpage", self._ecrire_decoupage)
         ttk.Button(ia_, text="Copier le prompt", command=self._copier_prompt).pack(side="left", padx=3)
@@ -231,6 +242,11 @@ class Application(tk.Tk):
                         variable=self.v_production_auto,
                         command=lambda: self._sauver_reglages(production_auto=bool(self.v_production_auto.get()))
                         ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+    def _modele_ollama_conseille(self):
+        from . import ollama
+        nom = (self.r.ollama_modele_cloud if self.v_ollama_cloud.get() else ollama.modele_optimal(ollama.vram_mo()))
+        self.after(0, lambda: self.c_ollama_auto.configure(text=f"modèle Ollama choisi tout seul ({nom})"))
 
     def _chercher_influenceurs(self, dossier: str = ""):
         try:

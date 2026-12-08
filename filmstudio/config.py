@@ -63,6 +63,9 @@ class Reglages:
     # --- Ollama ---------------------------------------------------------------
     ollama_url: str = "http://localhost:11434"
     ollama_modele: str = ""
+    ollama_auto: bool = True               # modèle choisi tout seul (cloud, ou selon la carte graphique)
+    ollama_cloud: bool = True              # modèle « cloud » d'Ollama (compte ollama.com, rien à télécharger)
+    ollama_modele_cloud: str = "gemma4:31b-cloud"
     ollama_contexte: int = 32768
     ollama_temperature: float = 0.7
     ollama_sans_reflexion: bool = True
