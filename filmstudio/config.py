@@ -55,6 +55,13 @@ class Reglages:
     comfy_options: str = ""                # options de lancement, ex. « --reserve-vram 4 »
     hf_jeton: str = ""                     # jeton Hugging Face (modèles protégés comme LTX-2.5)
     duree_max_plan: float = 12.0           # secondes ; au-delà, le plan est raccourci (mémoire vidéo)
+    # --- Rendu sur Google Colab (ComfyUI sur une carte graphique de Google) ------
+    comfy_colab: bool = False              # rendre sur Colab au lieu du ComfyUI de ce PC
+    colab_gpu: str = "auto"                # auto = A100 si disponible, sinon L4 (voir colab.ORDRES)
+    colab_inactivite_minutes: int = 15     # machine libérée après ce délai sans rendu
+    colab_port: int = 8190                 # port local du tunnel vers le ComfyUI de Colab
+    colab_wsl: str = "Ubuntu"              # distribution WSL où tourne le Colab CLI
+    colab_options: str = ""                # options de lancement de ComfyUI sur Colab
     # --- Claude et ChatGPT avec l'abonnement (sans clé API) ----------------------
     claude_commande: str = ""              # chemin de claude.exe (vide = recherche automatique)
     claude_modele: str = ""                # « sonnet », « opus »… (vide = modèle par défaut de Claude Code)

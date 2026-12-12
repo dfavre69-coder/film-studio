@@ -172,6 +172,7 @@ class FenetreReglages(tk.Toplevel):
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
         self._onglet_comfy(nb)
+        self._onglet_colab(nb)
         self._onglet_forfait(nb)
         self._onglet_ollama(nb)
         self._onglet_voix(nb)
@@ -277,6 +278,49 @@ class FenetreReglages(tk.Toplevel):
         self._ligne(c, 9, "Abandon d'un rendu après (min)", "comfy_delai_minutes", 8, tk.IntVar)
         self._ligne(c, 10, "Vider la mémoire de ComfyUI avant les voix", "comfy_liberer_vram", genre=tk.BooleanVar)
         self._cadre_comfy_local(c, 11)
+
+    def _onglet_colab(self, nb):
+        from . import colab, comfy_local
+        c = ttk.Frame(nb, padding=12)
+        nb.add(c, text="Google Colab")
+        c.columnconfigure(1, weight=1)
+        ttk.Label(c, text=("Rendez les images et les vidéos sur une carte graphique de Google Colab (incluse dans "
+                           "votre abonnement Google AI), au lieu de celle de ce PC. Film Studio réserve la machine, "
+                           "y installe ComfyUI et les modèles de vos workflows, puis la libère après quelques minutes "
+                           "sans rendu et en quittant. Les voix, Claude et le montage restent sur ce PC.\n"
+                           "Nécessite WSL (Ubuntu) : lancez une fois « installer_colab.bat »."),
+                  wraplength=640, justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
+        self._ligne(c, 1, "Rendre sur Google Colab", "comfy_colab", genre=tk.BooleanVar)
+        ttk.Label(c, text="Carte graphique").grid(row=2, column=0, sticky="w", pady=3)
+        v_gpu = self._var("colab_gpu")
+        libelles = list(colab.LIBELLES_ORDRE.values())
+        cles = list(colab.LIBELLES_ORDRE)
+        v_lib = tk.StringVar(value=colab.LIBELLES_ORDRE.get(v_gpu.get(), libelles[0]))
+        cb = ttk.Combobox(c, textvariable=v_lib, values=libelles, state="readonly", width=48)
+        cb.grid(row=2, column=1, sticky="w", pady=3)
+        cb.bind("<<ComboboxSelected>>", lambda e: v_gpu.set(cles[libelles.index(v_lib.get())]))
+        self._ligne(c, 3, "Libérer la machine après (min sans rendu)", "colab_inactivite_minutes", 8, tk.IntVar)
+        self._ligne(c, 4, "Options de ComfyUI sur Colab", "colab_options", 30)
+        self._ligne(c, 5, "Distribution WSL", "colab_wsl", 20)
+        self._ligne(c, 6, "Port local du tunnel", "colab_port", 8, tk.IntVar)
+        etat = ttk.Label(c, text="", wraplength=640)
+        etat.grid(row=8, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        b = ttk.Frame(c)
+        b.grid(row=7, column=1, sticky="w", pady=6)
+
+        def console(action):
+            self._lire().enregistrer()
+            comfy_local.ouvrir_console(["colab", action])
+            etat.configure(text="Suivez l'avancement dans la fenêtre noire.", foreground="")
+        ttk.Button(b, text="Se connecter…", command=lambda: console("connecter")).pack(side="left")
+        ttk.Button(b, text="Vérifier", command=lambda: self._resultat(
+            etat, lambda: colab.etat_connexion(self._lire()))).pack(side="left", padx=4)
+        ttk.Button(b, text="Essai complet…", command=lambda: console("essai")).pack(side="left")
+        ttk.Button(b, text="Libérer la machine", command=lambda: console("arreter")).pack(side="left", padx=4)
+        ttk.Label(c, text=("« Essai complet » réserve une carte, installe ComfyUI et les modèles, vérifie que tout "
+                           "répond, puis libère la machine. Le jeton Hugging Face de l'onglet ComfyUI sert aussi ici."),
+                  wraplength=640, justify="left", foreground="#555").grid(row=9, column=0, columnspan=3, sticky="w",
+                                                                         pady=(6, 0))
 
     def _cadre_comfy_local(self, parent, ligne):
         from . import comfy_local

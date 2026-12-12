@@ -1319,7 +1319,7 @@ class Application(tk.Tk):
         self._recuperer()
         from . import comfy_local, tts
         tts.liberer()
-        comfy_local.GESTIONNAIRE.arreter()
+        comfy_local.GESTIONNAIRE.arreter(tout=True)   # libère aussi la machine Google Colab
         self.destroy()
 
 

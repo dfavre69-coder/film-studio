@@ -151,8 +151,15 @@ def fichier_journal() -> Path:
     return dossier_config() / "comfyui.log"
 
 
+def url_comfy(r: Reglages) -> str:
+    """Adresse à laquelle parler à ComfyUI : celui de ce PC, ou le tunnel vers celui de Google Colab."""
+    if getattr(r, "comfy_colab", False):
+        return f"http://127.0.0.1:{int(r.colab_port or 8190)}"
+    return r.comfy_url
+
+
 class Gestionnaire:
-    """Le ComfyUI démarré par Film Studio (un seul à la fois)."""
+    """Le ComfyUI démarré par Film Studio (un seul à la fois) : sur ce PC, ou sur Google Colab."""
 
     def __init__(self):
         self.proc: subprocess.Popen | None = None
@@ -167,6 +174,9 @@ class Gestionnaire:
         """Vérifie que ComfyUI répond ; sinon le démarre si c'est permis. Renvoie True s'il a fallu le démarrer.
 
         `visible` : ComfyUI écrit dans la console courante et s'arrête avec elle (demarrer_comfyui.bat)."""
+        if getattr(r, "comfy_colab", False):
+            from . import colab
+            return colab.DISTANT.assurer(r, etat, arret)
         with self._verrou:
             if repond(r.comfy_url):
                 return False
@@ -221,8 +231,18 @@ class Gestionnaire:
                     etat(f"Démarrage de ComfyUI… {int(ecoule)} s")
                 time.sleep(1)
 
-    def arreter(self) -> None:
-        """Arrête le ComfyUI démarré par Film Studio (jamais celui que vous avez lancé vous-même)."""
+    def arreter(self, tout: bool = False) -> None:
+        """Arrête le ComfyUI démarré par Film Studio (jamais celui que vous avez lancé vous-même).
+
+        Sur Colab : sans `tout`, seul ComfyUI est relancé au prochain rendu (après un plantage ; machine et
+        modèles gardés) ; avec `tout` (en quittant), la machine est libérée."""
+        import sys as _sys
+        colab = _sys.modules.get(__package__ + ".colab")
+        if colab is not None and colab.DISTANT.actif:
+            if tout:
+                colab.DISTANT.arreter()
+            else:
+                colab.DISTANT.arreter_comfy()
         proc, self.proc = self.proc, None
         if proc is None or proc.poll() is not None:
             return

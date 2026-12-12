@@ -27,6 +27,7 @@ ORIENTATION = {"16:9": "paysage 16:9 (1536 × 1024 pixels)", "9:16": "portrait 9
 # Attente avant une reprise automatique, en secondes
 DELAI_IMAGES_MANQUANTES = 60   # nouvel essai des images manquantes (secondes)
 DELAIS_REPRISE = {"comfy": 30, "voix": 30}
+DELAI_COLAB_OCCUPE = 600         # aucune carte libre sur Colab : nouvel essai dans 10 minutes
 REPRISES_SANS_PROGRES = 3        # au-delà, l'incident n'est sans doute pas passager : on s'arrête
 HEURES_MAX_REPRISE = 12          # on n'attend pas un quota au-delà
 
@@ -35,7 +36,14 @@ def incident_comfy(message: str) -> bool:
     """ComfyUI injoignable, planté, trop lent ou à court de mémoire : un redémarrage peut suffire."""
     m = message.lower()
     return any(x in m for x in ("ne répond pas", "s'est arrêté", "n'a pas démarré", "trop long", "out of memory",
-                                "outofmemory", "allocat", "cuda error", "connection"))
+                                "outofmemory", "allocat", "cuda error", "connection", "tunnel", "carte disponible",
+                                "machine colab"))
+
+
+def delai_incident(message: str) -> int:
+    """Attente avant de réessayer : aucune carte libre sur Google Colab → 10 minutes (sans limite d'essais,
+    comme pour un quota) ; sinon un simple redémarrage de ComfyUI."""
+    return DELAI_COLAB_OCCUPE if "carte disponible" in message.lower() else DELAIS_REPRISE["comfy"]
 
 
 class ErreurProduction(RuntimeError):
@@ -323,7 +331,7 @@ class Production:
     @property
     def client(self) -> comfy.ClientComfy:
         if self._client is None:
-            self._client = comfy.ClientComfy(self.r.comfy_url)
+            self._client = comfy.ClientComfy(comfy_local.url_comfy(self.r))
         return self._client
 
     def liberer_comfy(self) -> None:
@@ -332,7 +340,11 @@ class Production:
         LTX-2.5 et son encodeur de texte pèsent plus de 30 Go : même « vidés » de la carte graphique, ils
         restent en mémoire vive et Windows se met à utiliser le disque (tout devient très lent). Le ComfyUI
         démarré par Film Studio est donc arrêté (il redémarrera tout seul pour les vidéos) ; celui que
-        vous avez lancé vous-même est seulement prié de vider sa mémoire."""
+        vous avez lancé vous-même est seulement prié de vider sa mémoire.
+
+        Sur Google Colab, ComfyUI ne prend pas la mémoire de ce PC : il reste prêt pour la suite."""
+        if self.r.comfy_colab:
+            return
         if comfy_local.GESTIONNAIRE.actif:
             self.etat("Arrêt de ComfyUI pour libérer la mémoire avant les voix…")
             comfy_local.GESTIONNAIRE.arreter()
@@ -530,7 +542,7 @@ class Production:
         Réglage manquant (workflow, modèle absent) : inutile d'insister. Sinon, l'image suivante est tentée."""
         message = str(e)
         if isinstance(e, comfy.ErreurComfy) and incident_comfy(message):
-            b.reprise = max(b.reprise, DELAIS_REPRISE["comfy"])
+            b.reprise = max(b.reprise, delai_incident(message))
             comfy_local.GESTIONNAIRE.arreter()
             return True
         bas = message.lower()
@@ -680,7 +692,7 @@ class Production:
         except comfy.ErreurComfy as e:
             b.problemes.append(str(e))
             if incident_comfy(str(e)):
-                b.reprise = DELAIS_REPRISE["comfy"]
+                b.reprise = delai_incident(str(e))
             return b
         dossier = self.film.sous_dossier("clips")
         for n, i in enumerate(a_faire, 1):
@@ -709,7 +721,7 @@ class Production:
                 b.problemes.append(f"Plan {i + 1} : {e}")
                 if incident_comfy(str(e)):
                     # ComfyUI planté ou à court de mémoire : on le redémarre et on reprendra ce plan
-                    b.reprise = max(b.reprise, DELAIS_REPRISE["comfy"])
+                    b.reprise = max(b.reprise, delai_incident(str(e)))
                     comfy_local.GESTIONNAIRE.arreter()
                     break
                 continue

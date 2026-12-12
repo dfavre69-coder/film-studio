@@ -54,6 +54,23 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 3. Dans l'onglet **4. Production**, cliquez sur **▶ Tout produire**.
 4. **Regarder le film**.
 
+## Rendu sur Google Colab (A100 ou L4 de Google)
+
+Votre abonnement Google AI (Gemini) inclut des unités de calcul Google Colab chaque mois. Film Studio peut s'en servir pour rendre les images et les vidéos sur une carte graphique de Google au lieu de celle de votre PC. Les voix, Claude, Ollama et le montage restent sur votre PC.
+
+1. Double-cliquez une fois sur **`installer_colab.bat`**. Il installe WSL et Ubuntu si besoin (le Colab CLI officiel de Google ne fonctionne que sous Linux), puis le CLI et une clé SSH, et connecte votre compte Google.
+2. Dans **Réglages → Google Colab**, cochez **Rendre sur Google Colab**. **Essai complet…** vérifie toute la chaîne.
+
+Pendant une production, Film Studio fait tout seul :
+
+- il réserve une carte en essayant **l'A100 d'abord, puis la L4** (réglable) ;
+- il installe ComfyUI sur la machine et télécharge les modèles de vos workflows (LTX-2.5, Z-Image, FLUX.2 Klein) depuis les serveurs de Google, en quelques minutes ;
+- il ouvre un tunnel SSH : le ComfyUI de Colab répond sur `http://127.0.0.1:8190`, et le reste de Film Studio fonctionne comme en local ;
+- il **libère la machine** après 15 minutes sans rendu (réglable) et en quittant. Les unités ne sont consommées que pendant qu'une machine est réservée ;
+- s'il n'y a aucune carte libre, il réessaie toutes les 10 minutes. Si ComfyUI plante, il le relance sans perdre la machine ni les modèles.
+
+Les workflows restent ceux installés dans Film Studio. Un workflow importé à la main dont les modèles ne viennent pas d'un workflow officiel n'a pas ses fichiers sur Colab.
+
 ## Ollama : modèle choisi tout seul, local ou cloud
 
 Avec « Ollama » coché pour le découpage, Film Studio choisit le modèle lui-même (case « modèle Ollama choisi tout seul ») :
@@ -110,6 +127,8 @@ python -m filmstudio produire "D:\Films\Luciole"
 python -m filmstudio etape videos "D:\Films\Luciole" --plans 2,3 --refaire
 python -m filmstudio verifier-comfy
 python -m filmstudio verifier-ia --outil codex
+python -m filmstudio colab essai --gpu A100
+python -m filmstudio colab etat
 ```
 
 ## Publier sur GitHub

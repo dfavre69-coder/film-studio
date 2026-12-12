@@ -6,11 +6,13 @@
     python -m filmstudio etape NOM DOSSIER        une seule étape : references, images, voix, videos, export
     python -m filmstudio verifier-ia --outil claude|codex
     python -m filmstudio verifier-comfy
+    python -m filmstudio colab connecter|etat|essai|arreter   rendu sur Google Colab
 """
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 
 from . import __version__
 
@@ -63,12 +65,17 @@ def main(argv: list[str] | None = None) -> int:
     s = sous.add_parser("demarrer-comfy", help="démarre ComfyUI et attend qu'il soit prêt (Ctrl+C pour l'arrêter)")
     s.add_argument("--dossier")
     s.add_argument("--ouvrir", action="store_true", help="ouvre ComfyUI dans le navigateur")
+    s = sous.add_parser("colab", help="rendu sur Google Colab : connexion, état, essai, arrêt")
+    s.add_argument("action", choices=["connecter", "etat", "essai", "arreter"])
+    s.add_argument("--gpu", help="ordre des cartes pour l'essai (auto, A100, L4, T4…)")
     sous.add_parser("ouvrir", help="ouvre l'interface").add_argument("dossier", nargs="?")
     a = ap.parse_args(argv)
 
     from .config import Reglages
     r = Reglages.charger()
 
+    if a.commande == "colab":
+        return _commande_colab(a, r)
     if a.commande == "ouvrir":
         from .gui import lancer
         lancer(a.dossier)
@@ -174,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         from . import comfy_local
-        comfy_local.GESTIONNAIRE.arreter()
+        comfy_local.GESTIONNAIRE.arreter(tout=True)
     _ecrire(b.texte())
     if chemin:
         _ecrire(f"→ {chemin}")
@@ -238,3 +245,37 @@ def _commande_comfy(a, r, dossier) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _commande_colab(a, r) -> int:
+    from . import colab, comfy
+    if a.action == "connecter":
+        return colab.connecter_interactif(r)
+    try:
+        if a.action == "etat":
+            _ecrire("  " + colab.etat_connexion(r))
+            existante = colab.DISTANT.session_existante()
+            _ecrire(f"  Machine Film Studio réservée : {existante}" if existante else "  Aucune machine réservée.")
+            return 0
+        if a.action == "arreter":
+            colab.DISTANT._appliquer(r)
+            colab.DISTANT.preparer_outils()
+            colab.DISTANT.trouver_connexion()
+            colab.DISTANT.reservee = True
+            colab.DISTANT.arreter()
+            _ecrire("  Machine Colab libérée.")
+            return 0
+        # essai : réserve une carte, installe ComfyUI et les modèles, vérifie, puis libère
+        r = r.copie(comfy_colab=True, colab_gpu=a.gpu or r.colab_gpu)
+        debut = time.monotonic()
+        colab.DISTANT.assurer(r, etat=lambda t: _ecrire(f"  {t}"))
+        _ecrire("  " + comfy.ClientComfy(colab.DISTANT.url()).description())
+        _ecrire(f"  Prêt en {int(time.monotonic() - debut)} s. Solde : {colab.DISTANT.solde() or '?'} unités.")
+        return 0
+    except colab.ErreurComfyLocal as e:
+        _ecrire(f"  [ERREUR] {e}")
+        return 1
+    finally:
+        if a.action == "essai":
+            colab.DISTANT.arreter()
+            _ecrire("  Machine Colab libérée.")
