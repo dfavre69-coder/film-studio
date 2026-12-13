@@ -498,6 +498,16 @@ echo FS_OK
     def actif(self) -> bool:
         return self.reservee
 
+    def rouvrir_tunnel(self) -> None:
+        """Coupure du tunnel SSH : on le rouvre sans toucher à ComfyUI ni à la machine (le rendu en cours
+        continue sur Colab)."""
+        with self._verrou:
+            if not self.reservee:
+                return
+            if self.tunnel is not None and self.tunnel.poll() is None and repond(self.url(), 5):
+                return
+            self._ouvrir_tunnel(None, None)
+
     def arreter_comfy(self) -> None:
         """Après un plantage de ComfyUI sur Colab : le relancer au prochain rendu (machine et modèles gardés)."""
         with self._verrou:

@@ -298,10 +298,27 @@ def supprimer_workflow(nom: str) -> None:
 # ---------------------------------------------------------------------------
 # Client HTTP
 # ---------------------------------------------------------------------------
+# Coupure de connexion tolérée pendant un rendu (tunnel Colab qui se ferme, Wi-Fi…) : le travail continue
+# dans ComfyUI, on se reconnecte et on reprend l'attente au lieu de tout recommencer.
+TOLERANCE_COUPURE = 180
+
+
+def _coupure(e: "ErreurComfy") -> bool:
+    return str(e).startswith("ComfyUI ne répond pas")
+
+
 class ClientComfy:
-    def __init__(self, url: str = "http://127.0.0.1:8188"):
+    def __init__(self, url: str = "http://127.0.0.1:8188", reconnecter: Callable[[], None] | None = None):
         self.url = url.rstrip("/")
         self.client_id = uuid.uuid4().hex
+        self.reconnecter = reconnecter     # rouvre le chemin vers ComfyUI (tunnel Colab) après une coupure
+
+    def _se_reconnecter(self) -> None:
+        if self.reconnecter is not None:
+            try:
+                self.reconnecter()
+            except Exception:
+                pass
 
     def _requete(self, chemin: str, donnees: bytes | None = None, entetes: dict | None = None,
                  delai: float = 30, brut: bool = False):
@@ -385,11 +402,28 @@ class ClientComfy:
     def attendre(self, prompt_id: str, delai: float = 2400, arret: threading.Event | None = None,
                  attente: Callable[[float, int | None], None] | None = None) -> dict:
         debut = time.monotonic()
+        coupure = None
         while True:
             if arret is not None and arret.is_set():
                 self.interrompre(prompt_id)
                 raise Arrete()
-            h = self._requete(f"/history/{prompt_id}", delai=15)
+            try:
+                h = self._requete(f"/history/{prompt_id}", delai=15)
+                coupure = None
+            except ErreurComfy as e:
+                if not _coupure(e):
+                    raise
+                coupure = coupure or time.monotonic()
+                if time.monotonic() - coupure > TOLERANCE_COUPURE:
+                    raise
+                if attente:
+                    attente(time.monotonic() - debut, None)
+                self._se_reconnecter()
+                for _ in range(50):
+                    if arret is not None and arret.is_set():
+                        break
+                    time.sleep(0.1)
+                continue
             entree = h.get(prompt_id) if isinstance(h, dict) else None
             if entree:
                 statut = entree.get("status") or {}
@@ -428,7 +462,15 @@ class ClientComfy:
     def telecharger(self, fichier: dict, destination: str | Path) -> Path:
         params = urllib.parse.urlencode({"filename": fichier["filename"], "subfolder": fichier.get("subfolder", ""),
                                          "type": fichier.get("type", "output")})
-        contenu = self._requete(f"/view?{params}", delai=300, brut=True)
+        for essai in range(4):
+            try:
+                contenu = self._requete(f"/view?{params}", delai=300, brut=True)
+                break
+            except ErreurComfy as e:
+                if not _coupure(e) or essai == 3:
+                    raise
+                self._se_reconnecter()
+                time.sleep(5)
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
         partiel = destination.with_name(destination.name + ".part")

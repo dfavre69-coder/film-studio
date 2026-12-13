@@ -165,7 +165,9 @@ Le film arrive dans `export\`, avec ses sous-titres `.srt`, prêts pour YouTube.
 
 **Vérification des images.** Après l'étape des images, Film Studio contrôle que chaque fiche et chaque première image existe vraiment. S'il en manque, il le signale (« Images manquantes : plans 12, 31 ») et les redessine automatiquement une minute plus tard. Le film n'est monté que lorsque tous les plans ont leur image et leur vidéo. Le bilan final confirme : « toutes les images sont là » et « les N plans ont leur vidéo ».
 
-Si le même incident se répète trois fois sans que le film avance, il s'arrête et vous le signale. Le bouton **Arrêter** interrompt aussi l'attente.
+Si rien n'avance, l'attente s'allonge à chaque essai (jusqu'à 10 minutes). Après six essais sans que le film avance, Film Studio s'arrête et vous le signale.
+
+**Sur Google Colab**, une coupure du tunnel ne fait pas perdre l'image ou le plan en cours : Film Studio rouvre le tunnel et continue d'attendre le rendu (jusqu'à 3 minutes de coupure). Une machine reprise par Google, une préparation interrompue ou un tunnel fermé sont traités comme des incidents passagers : nouvel essai automatique. Le bouton **Arrêter** interrompt aussi l'attente.
 
 Si Film Studio est fermé en pleine production (fermeture, plantage, extinction du PC), la production **reprend toute seule à la prochaine ouverture**. Avant de reprendre, il contrôle tout ce qui est déjà fait : une image, une voix ou une vidéo restée à moitié écrite au moment de la coupure, ou un fichier disparu, est détecté, mis de côté dans le dossier `_abimes\` du film, puis refait. Le bilan indique le nombre d'anomalies corrigées. Sous Windows, Film Studio se relance aussi à l'ouverture de session tant qu'une production est en cours.
 

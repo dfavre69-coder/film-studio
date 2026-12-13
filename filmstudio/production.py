@@ -28,16 +28,32 @@ ORIENTATION = {"16:9": "paysage 16:9 (1536 × 1024 pixels)", "9:16": "portrait 9
 DELAI_IMAGES_MANQUANTES = 60   # nouvel essai des images manquantes (secondes)
 DELAIS_REPRISE = {"comfy": 30, "voix": 30}
 DELAI_COLAB_OCCUPE = 600         # aucune carte libre sur Colab : nouvel essai dans 10 minutes
-REPRISES_SANS_PROGRES = 3        # au-delà, l'incident n'est sans doute pas passager : on s'arrête
+REPRISES_SANS_PROGRES = 6        # au-delà, l'incident n'est sans doute pas passager : on s'arrête
+ATTENTE_MAX_SANS_PROGRES = 600   # passes sans progrès : attente doublée à chaque fois, 10 minutes au plus
 HEURES_MAX_REPRISE = 12          # on n'attend pas un quota au-delà
 
 
+# Erreurs de Colab qui demandent votre intervention (réessayer ne servirait à rien)
+REGLAGES_COLAB = ("pas connecté à votre compte", "wsl et ubuntu", "installer_colab", "manque dans ubuntu",
+                  "hugging face")
+
+
 def incident_comfy(message: str) -> bool:
-    """ComfyUI injoignable, planté, trop lent ou à court de mémoire : un redémarrage peut suffire."""
+    """ComfyUI injoignable, planté, trop lent ou à court de mémoire, ou Google Colab qui flanche (machine
+    reprise, préparation interrompue, tunnel fermé) : un redémarrage ou un nouvel essai peut suffire."""
     m = message.lower()
+    if any(x in m for x in REGLAGES_COLAB):
+        return False
     return any(x in m for x in ("ne répond pas", "s'est arrêté", "n'a pas démarré", "trop long", "out of memory",
                                 "outofmemory", "allocat", "cuda error", "connection", "tunnel", "carte disponible",
-                                "machine colab"))
+                                "colab", "timed out", "timeout", "reset by peer", "broken pipe"))
+
+
+def coupure(message: str) -> bool:
+    """Simple coupure de connexion (ComfyUI lui-même n'a pas planté)."""
+    m = message.lower()
+    return any(x in m for x in ("ne répond pas", "connection", "tunnel", "timed out", "reset by peer",
+                                "broken pipe"))
 
 
 def delai_incident(message: str) -> int:
@@ -331,8 +347,22 @@ class Production:
     @property
     def client(self) -> comfy.ClientComfy:
         if self._client is None:
-            self._client = comfy.ClientComfy(comfy_local.url_comfy(self.r))
+            reconnecter = None
+            if self.r.comfy_colab:
+                from . import colab
+                reconnecter = colab.DISTANT.rouvrir_tunnel
+            self._client = comfy.ClientComfy(comfy_local.url_comfy(self.r), reconnecter)
         return self._client
+
+    def relancer_comfy(self, message: str) -> None:
+        """Après un incident : sur Colab, une simple coupure ne demande que de rouvrir le tunnel (ComfyUI et ses
+        modèles restent chargés) ; un vrai plantage relance ComfyUI. Sur ce PC, ComfyUI est redémarré."""
+        if self.r.comfy_colab and coupure(message):
+            from . import colab
+            with colab.DISTANT._verrou:
+                colab.DISTANT._fermer_tunnel()      # rouvert (et vérifié) au prochain rendu
+            return
+        comfy_local.GESTIONNAIRE.arreter()
 
     def liberer_comfy(self) -> None:
         """Avant Qwen3-TTS ou Ollama : rend la mémoire prise par ComfyUI.
@@ -543,7 +573,7 @@ class Production:
         message = str(e)
         if isinstance(e, comfy.ErreurComfy) and incident_comfy(message):
             b.reprise = max(b.reprise, delai_incident(message))
-            comfy_local.GESTIONNAIRE.arreter()
+            self.relancer_comfy(message)
             return True
         bas = message.lower()
         return isinstance(e, ErreurProduction) or any(m in bas for m in (
@@ -722,7 +752,7 @@ class Production:
                 if incident_comfy(str(e)):
                     # ComfyUI planté ou à court de mémoire : on le redémarre et on reprendra ce plan
                     b.reprise = max(b.reprise, delai_incident(str(e)))
-                    comfy_local.GESTIONNAIRE.arreter()
+                    self.relancer_comfy(str(e))
                     break
                 continue
             finally:
@@ -827,8 +857,11 @@ class Production:
                 b.problemes.append("Reprise automatique abandonnée : l'incident se répète.")
                 b.reprise = 0
                 return chemin, self._verifier_fin(b)
+            attente = b.reprise
+            if sans_progres >= 2 and not longue:   # rien n'avance : on laisse plus de temps à l'incident
+                attente = max(attente, min(ATTENTE_MAX_SANS_PROGRES, b.reprise * 2 ** (sans_progres - 1)))
             faits.append(f"Reprise automatique après un incident : {b.problemes[0].splitlines()[0][:140]}")
-            self._patienter(b.reprise, b.problemes[0].splitlines()[0][:80])
+            self._patienter(attente, b.problemes[0].splitlines()[0][:80])
 
     # -- contrôle après interruption -------------------------------------------------
     def controler(self) -> Bilan:
