@@ -12,10 +12,10 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import __version__, comfy, ia, influenceurs, styles, video
+from . import __version__, comfy, essai_vitesse, ia, influenceurs, styles, video
 from .config import MOTEURS_IMAGES, MOTEURS_SCENARIO, Reglages
 from .demo import film_exemple
-from .fenetres import FenetreCollage, FenetreReglages, ecrire, lire, zone_texte
+from .fenetres import FenetreCollage, FenetreReglages, FenetreTestVitesse, ecrire, lire, zone_texte
 from .production import Arrete, Bilan, ErreurProduction, Production
 from .projet import (FORMATS, MODES_VOIX, SONS_MODELE, Film, Lieu, Personnage, Plan, ecrire_repliques,
                      identifiant, lire_repliques)
@@ -194,8 +194,9 @@ class Application(tk.Tk):
         ttk.Spinbox(opt, from_=1, to=40, textvariable=self.v_nb_plans, width=4).pack(side="left", padx=(4, 16))
         ttk.Label(opt, text="Secondes par plan").pack(side="left")
         self.v_duree_plan = tk.DoubleVar(value=self.r.duree_plan)
-        ttk.Spinbox(opt, from_=3, to=20, increment=1, textvariable=self.v_duree_plan, width=4).pack(
-            side="left", padx=(4, 16))
+        self.sb_duree_plan = ttk.Spinbox(opt, from_=3, to=self.r.duree_max_plan, increment=1,
+                                         textvariable=self.v_duree_plan, width=4)
+        self.sb_duree_plan.pack(side="left", padx=(4, 16))
         ttk.Label(opt, text="Langue des voix").pack(side="left")
         self.v_langue = tk.StringVar()
         ttk.Entry(opt, textvariable=self.v_langue, width=12).pack(side="left", padx=4)
@@ -391,7 +392,9 @@ class Application(tk.Tk):
         ttk.Label(f, text="Titre").grid(row=0, column=0, sticky="w")
         ttk.Entry(f, textvariable=self.v_pl_titre).grid(row=0, column=1, sticky="we", pady=2)
         ttk.Label(f, text="Durée (s)").grid(row=0, column=2, sticky="e", padx=(10, 2))
-        ttk.Spinbox(f, from_=2, to=30, increment=0.5, textvariable=self.v_pl_duree, width=6).grid(row=0, column=3, sticky="w")
+        self.sb_pl_duree = ttk.Spinbox(f, from_=2, to=self.r.duree_max_plan, increment=0.5,
+                                       textvariable=self.v_pl_duree, width=6)
+        self.sb_pl_duree.grid(row=0, column=3, sticky="w")
         ttk.Label(f, text="Lieu").grid(row=1, column=0, sticky="w")
         self.cb_lieu = ttk.Combobox(f, textvariable=self.v_pl_lieu, state="readonly")
         self.cb_lieu.grid(row=1, column=1, sticky="we", pady=2)
@@ -508,6 +511,7 @@ class Application(tk.Tk):
         ttk.Button(fin, text="Fiche de publication", command=self._fiche_publication).pack(side="left", padx=4)
         ttk.Button(fin, text="Ouvrir le dossier d'export", command=lambda: self._ouvrir_dossier("export")).pack(
             side="left", padx=4)
+        self._action(fin, "Test de vitesse…", self._test_vitesse, padx=4)
         self.l_resume = ttk.Label(fin, text="")
         self.l_resume.pack(side="right")
         self.journal = zone_texte(c, 12)
@@ -781,7 +785,22 @@ class Application(tk.Tk):
             self.r = r
             self.v_moteur_scenario.set(r.moteur_scenario)
             self.v_moteur_images.set(r.moteur_images)
+            self._appliquer_duree_max()
         FenetreReglages(self, self.r, retour, onglet)
+
+    def _appliquer_duree_max(self):
+        """Les durées proposées dans l'interface ne dépassent pas la durée maximale d'un plan."""
+        maxi = self.r.duree_max_plan
+        self.sb_duree_plan.configure(to=maxi)
+        self.sb_pl_duree.configure(to=maxi)
+        if self._duree_plan() > maxi:
+            self.v_duree_plan.set(maxi)
+
+    def _duree_plan(self) -> float:
+        try:
+            return float(self.v_duree_plan.get() or 6)
+        except (tk.TclError, ValueError):
+            return 6.0
 
     def _changer_moteur_scenario(self):
         self._sauver_reglages(moteur_scenario=self.v_moteur_scenario.get())
@@ -798,8 +817,8 @@ class Application(tk.Tk):
     # =========================================================================
     def _prompt(self) -> str:
         self._recuperer()
-        self._sauver_reglages(nb_plans=int(self.v_nb_plans.get() or 6),
-                              duree_plan=float(self.v_duree_plan.get() or 6))
+        self._appliquer_duree_max()
+        self._sauver_reglages(nb_plans=int(self.v_nb_plans.get() or 6), duree_plan=self._duree_plan())
         return ia.construire_prompt(self.film, self.film.pitch, self.r.nb_plans, self.r.duree_plan,
                                     self.r.duree_max_plan)
 
@@ -861,7 +880,7 @@ class Application(tk.Tk):
         if not texte:
             return
         try:
-            film, remarques = ia.film_depuis_ia(texte, self.film, float(self.v_duree_plan.get() or 6),
+            film, remarques = ia.film_depuis_ia(texte, self.film, self._duree_plan(),
                                                 self.r.duree_max_plan)
         except ia.ReponseIllisible as e:
             messagebox.showerror("Réponse illisible", f"{e}\n\nDébut de la réponse :\n{texte[:600]}")
@@ -991,7 +1010,7 @@ class Application(tk.Tk):
     def _ajouter_plan(self):
         self._recuperer()
         position = (self.sel_plan + 1) if self.sel_plan is not None else len(self.film.plans)
-        self.film.plans.insert(position, Plan(titre=f"Plan {position + 1}", duree=float(self.v_duree_plan.get() or 6)))
+        self.film.plans.insert(position, Plan(titre=f"Plan {position + 1}", duree=min(self._duree_plan(), self.r.duree_max_plan)))
         self.sel_plan = position
         self.arbre_plans.selection_set(())
         self._rafraichir()
@@ -1171,6 +1190,31 @@ class Application(tk.Tk):
                 self.film.enregistrer()
                 relance_au_demarrage(True)
         self._lancer(noms[nom], travail)
+
+    def _test_vitesse(self):
+        """Chronomètre le même plan à plusieurs durées, puis propose la durée maximale la plus rentable."""
+        if not self._libre() or not self._workflow_pret():
+            return
+        self._recuperer()
+
+        def demarrer(durees):
+            self._lancer("Test de vitesse", lambda prod: essai_vitesse.lancer(prod, durees), self._fin_test_vitesse,
+                         exige_dossier=False)
+        FenetreTestVitesse(self, self.film, self.r, demarrer)
+
+    def _fin_test_vitesse(self, res):
+        texte = res.texte()
+        self._journaliser(texte + f"\nClips du test : {essai_vitesse.dossier_essais()}")
+        self.v_etat.set("Test de vitesse : terminé.")
+        conseil = res.conseil()
+        if conseil is None or conseil == self.r.duree_max_plan:
+            messagebox.showinfo("Test de vitesse", texte + (
+                "\n\nC'est déjà votre réglage." if conseil else ""))
+        elif messagebox.askyesno("Test de vitesse", texte + f"\n\nRéglage actuel : {self.r.duree_max_plan:g} s. "
+                                 f"Passer la durée maximale d'un plan à {conseil} s ?"):
+            self._sauver_reglages(duree_max_plan=float(conseil))
+            self._appliquer_duree_max()
+            self._journaliser(f"Durée maximale d'un plan : {conseil} s.")
 
     def _fiche_publication(self):
         """Titre, description et hashtags (écrits par l'IA) dans une petite fenêtre, avec copie."""

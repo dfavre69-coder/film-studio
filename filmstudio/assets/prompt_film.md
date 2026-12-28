@@ -22,7 +22,7 @@ Tu es scénariste et réalisateur de courts-métrages d'animation. À partir de 
 - `mouvement` : ce qui bouge pendant le plan, au présent (« The firefly slowly lifts off the leaf and glides toward the camera »), puis le mouvement de caméra.
 - `camera` : en français, court (« plan large, travelling avant lent »).
 - `enchainer` : true seulement si le plan prolonge directement le précédent sans coupe (même lieu, même action qui continue). Le premier plan vaut toujours false. Un plan enchaîné part de la dernière image du plan précédent : son champ `image` sert seulement de repère.
-- `repliques` : courtes (une à deux phrases par plan, 15 mots au plus chacune), en {{LANGUE}}. `personnage` est le nom exact d'un personnage, ou "Narrateur" pour la voix off. Un plan peut n'avoir aucune réplique.
+- `repliques` : courtes (une à deux phrases par plan, 15 mots au plus chacune), en {{LANGUE}}. `personnage` est le nom exact d'un personnage, ou "Narrateur" pour la voix off. Un plan peut n'avoir aucune réplique. Toutes les répliques d'un plan, lues à voix haute, tiennent en moins de {{DUREE_MAX}} secondes : {{MOTS_MAX}} mots au plus EN TOUT par plan. Un texte plus long se répartit sur plusieurs plans.
 - `voix` d'un personnage : une indication en {{LANGUE}} (âge, timbre, débit).
 - Les noms des lieux et des personnages dans les plans reprennent exactement ceux des listes.
 - `publication` : de quoi publier la vidéo sur YouTube. `titre` court et accrocheur (60 caractères au plus, sans majuscules partout ni promesse mensongère), `description` de 3 à 5 phrases qui donnent envie de regarder et se terminent par une question au public, `hashtags` : 3 à 5 mots-clés pertinents.

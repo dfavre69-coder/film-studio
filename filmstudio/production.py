@@ -7,6 +7,7 @@ arrêter à tout moment et reprendre plus tard.
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import shutil
@@ -317,6 +318,22 @@ def duree_rendu(film: Film, plan: Plan, r: Reglages) -> float:
     if film.mode_voix == "tts" and plan.duree_voix:
         d = max(d, plan.duree_voix)
     return round(min(max(d, 2.0), max(2.0, r.duree_max_plan)), 2)
+
+
+# Répliques à peine plus longues que le rendu : la dernière image est prolongée au montage, sans que cela se voie
+DEBORDEMENT_VOIX = 0.5
+
+
+def morceaux_rendu(film: Film, plan: Plan, r: Reglages) -> list[float]:
+    """Durées des rendus d'un plan. En général un seul ; si les répliques dépassent la durée maximale d'un rendu,
+    plusieurs rendus de secondes entières qui s'enchaînent (chacun part de la dernière image du précédent)."""
+    d = duree_rendu(film, plan, r)
+    maxi = max(2, int(r.duree_max_plan))
+    if film.mode_voix != "tts" or plan.duree_voix <= max(2.0, r.duree_max_plan) + DEBORDEMENT_VOIX:
+        return [d]
+    total = math.ceil(plan.duree_voix)
+    n = math.ceil(total / maxi)
+    return [float(total // n + (1 if k < total % n else 0)) for k in range(n)]
 
 
 # ---------------------------------------------------------------------------
@@ -705,6 +722,31 @@ class Production:
             raise ErreurProduction(f"Plan {i + 1} : pas de première image. Dessinez-la ou importez-la.")
         return self.film.chemin(plan.image)
 
+    def _rendre_plan(self, wf, destination: Path, plan: Plan, depart: Path, morceaux: list[float],
+                     libelle: str) -> tuple[Path, int]:
+        """Rend un plan, en un ou plusieurs rendus enchaînés puis collés."""
+        def rendre(cible, image, duree, quoi):
+            return self.client.rendre(
+                wf, cible, prompt_video(self.film, plan), self.film.negatif, image, duree, self.film.fps,
+                self.film.largeur, self.film.hauteur, delai=self.r.comfy_delai_minutes * 60, arret=self.arret,
+                attente=self._attente_comfy(quoi))
+        if len(morceaux) == 1:
+            return rendre(destination, depart, morceaux[0], libelle)
+        clips, graine = [], 0
+        suite = destination.with_name(f"_{destination.stem}_suite.png")
+        try:
+            for k, duree in enumerate(morceaux, 1):
+                cible = destination.with_name(f"_{destination.stem}_{k}.mp4")
+                f, g = rendre(cible, depart, duree, f"{libelle}, rendu {k}/{len(morceaux)}")
+                graine = graine or g
+                clips.append(f)
+                if k < len(morceaux):
+                    depart = video.derniere_image(f, suite)
+            return video.coller(clips, destination), graine
+        finally:
+            for f in [*clips, suite]:
+                f.unlink(missing_ok=True)
+
     def videos(self, indices: list[int] | None = None, nouvelle_prise: bool = False) -> Bilan:
         """Rend les plans avec ComfyUI. Sans `nouvelle_prise`, seuls les plans sans vidéo sont rendus."""
         b = Bilan()
@@ -734,17 +776,16 @@ class Production:
                 b.problemes.append(str(e))
                 continue
             envoi = video.ajuster_image(depart, dossier / f"_depart_{i + 1:02d}.png", self.film.largeur, self.film.hauteur)
-            d = duree_rendu(self.film, plan, self.r)
+            morceaux = morceaux_rendu(self.film, plan, self.r)
+            d = sum(morceaux)
             numero = len(plan.prises) + 1
             destination = dossier / f"plan_{i + 1:02d}_prise_{numero}.mp4"
-            libelle = f"Vidéo {n}/{len(a_faire)} (plan {i + 1}, {d:g} s)"
+            libelle = f"Vidéo {n}/{len(a_faire)} (plan {i + 1}, {d:g} s" + (
+                f" en {len(morceaux)} rendus)" if len(morceaux) > 1 else ")")
             self.etat(f"{libelle} : envoi à ComfyUI…")
             debut = time.time()
             try:
-                fichier, graine = self.client.rendre(
-                    wf, destination, prompt_video(self.film, plan), self.film.negatif, envoi, d, self.film.fps,
-                    self.film.largeur, self.film.hauteur, delai=self.r.comfy_delai_minutes * 60, arret=self.arret,
-                    attente=self._attente_comfy(libelle))
+                fichier, graine = self._rendre_plan(wf, destination, plan, envoi, morceaux, libelle)
             except comfy.Arrete:
                 raise Arrete() from None
             except comfy.ErreurComfy as e:
@@ -754,6 +795,9 @@ class Production:
                     b.reprise = max(b.reprise, delai_incident(str(e)))
                     self.relancer_comfy(str(e))
                     break
+                continue
+            except video.ErreurVideo as e:
+                b.problemes.append(f"Plan {i + 1} : {e}")
                 continue
             finally:
                 envoi.unlink(missing_ok=True)

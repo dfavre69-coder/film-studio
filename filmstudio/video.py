@@ -77,6 +77,11 @@ def derniere_image(clip: str | Path, destination: str | Path) -> Path:
     return destination
 
 
+def coller(clips: list[Path], destination: str | Path) -> Path:
+    """Met bout à bout des clips du même modèle (même format), sans les réencoder."""
+    return assembler(clips, destination, normaliser=False)
+
+
 def ajuster_image(source: str | Path, destination: str | Path, largeur: int, hauteur: int) -> Path:
     """Recadre (au centre) et redimensionne une image au format du film."""
     destination = Path(destination)

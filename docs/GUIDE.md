@@ -65,7 +65,7 @@ Les champs marqués d'une étoile (graine, cadence, largeur, hauteur) sont aussi
 ### Mémoire vidéo (Shadow à 20 Go)
 
 - Préférez les versions **distillées** ou **fp8** de LTX-2.5 : elles sont plus rapides et plus légères.
-- Gardez **Durée maximale d'un plan** autour de 8 à 12 secondes, et commencez en 1280 × 720.
+- Gardez **Durée maximale d'un plan** à 10 secondes (valeur par défaut), et commencez en 1280 × 720. Sur un OMEN à RTX 5080 (16 Go), la production est environ deux fois plus rapide qu'avec des plans plus longs. Le [test de vitesse](#test-de-vitesse) mesure ce seuil sur votre machine.
 - Si ComfyUI manque de mémoire, lancez-le avec l'option `--reserve-vram 4`.
 - Film Studio vide la mémoire de ComfyUI avant de générer les voix, et décharge Qwen3-TTS avant de rendre les vidéos. Les deux ne se disputent pas la carte.
 
@@ -130,7 +130,7 @@ Chaque plan comprend :
 - **Mouvement** (anglais) : ce qui bouge pendant le plan, puis la caméra.
 - **Répliques** : une par ligne, sous la forme `Nom : texte`. Une ligne sans nom est lue par le narrateur.
 - **Enchaîner** : le plan part de la **dernière image du plan précédent**. C'est idéal pour prolonger une action sans coupure. Le plan précédent doit alors être rendu avant celui-ci.
-- **Durée** : allongée automatiquement si les répliques durent plus longtemps.
+- **Durée** : allongée automatiquement si les répliques durent plus longtemps. Si elles dépassent la durée maximale d'un plan (10 s), le plan est fait en plusieurs rendus qui s'enchaînent, puis collés : l'image ne se fige pas.
 
 Les boutons agissent sur **les plans sélectionnés** (Ctrl+clic pour en choisir plusieurs) :
 
@@ -172,6 +172,14 @@ Si rien n'avance, l'attente s'allonge à chaque essai (jusqu'à 10 minutes). Apr
 Si Film Studio est fermé en pleine production (fermeture, plantage, extinction du PC), la production **reprend toute seule à la prochaine ouverture**. Avant de reprendre, il contrôle tout ce qui est déjà fait : une image, une voix ou une vidéo restée à moitié écrite au moment de la coupure, ou un fichier disparu, est détecté, mis de côté dans le dossier `_abimes\` du film, puis refait. Le bilan indique le nombre d'anomalies corrigées. Sous Windows, Film Studio se relance aussi à l'ouverture de session tant qu'une production est en cours.
 
 *Sur un Shadow* : le PC s'éteint automatiquement quand vous fermez la connexion, ou après une longue inactivité. Film Studio reprendra à votre prochaine connexion. Pour qu'un long rendu continue sans vous, il faut l'option « Always On » de Shadow (offres Pro).
+
+### Test de vitesse
+
+Onglet Production, bouton **Test de vitesse…**. Film Studio rend le même plan à chaque durée cochée (10 et 12 secondes au départ) et chronomètre. Un premier rendu très court charge les modèles et n'est pas compté.
+
+Le bilan donne le temps de calcul par seconde de vidéo, puis la plus longue durée qui reste rapide. Film Studio propose d'en faire la **durée maximale d'un plan**. Si une durée échoue (mémoire insuffisante, par exemple), le test s'arrête là et garde les mesures déjà faites.
+
+Le film ouvert n'est pas modifié : seuls son format et l'une de ses images servent au test. Les clips du dernier test et `resultat.txt` restent dans `%APPDATA%\FilmStudio\test_vitesse`. Refaites le test si vous changez de carte, de résolution ou de workflow.
 
 ## 7. Conseils pour de bons résultats
 

@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Callable
 
 from . import influenceurs
-from .config import Reglages
+from .config import DUREE_MAX_CONSEILLEE, Reglages
 from .projet import NARRATEUR, Film, Lieu, Personnage, Plan, Replique, identifiant
 
 GABARIT = Path(__file__).parent / "assets" / "prompt_film.md"
+MOTS_PAR_SECONDE = 2.5     # débit d'une voix française posée
 
 
 CONSIGNES_SHORT = """
@@ -34,12 +35,14 @@ class ReponseIllisible(ValueError):
 
 
 def construire_prompt(film: Film, pitch: str, nb_plans: int = 6, duree_plan: float = 6,
-                      duree_max: float = 12) -> str:
+                      duree_max: float = DUREE_MAX_CONSEILLEE) -> str:
     texte = GABARIT.read_text(encoding="utf-8")
     nb_plans = max(1, int(nb_plans))
+    duree_plan = min(duree_plan, duree_max)
     remplacements = {
         "{{NB_PLANS}}": str(nb_plans),
         "{{DUREE_MAX}}": f"{duree_max:g}",
+        "{{MOTS_MAX}}": str(max(5, round((duree_max - 1) * MOTS_PAR_SECONDE))),
         "{{DUREE_PLAN}}": f"{duree_plan:g}",
         "{{DUREE_TOTALE}}": f"{nb_plans * duree_plan:g}",
         "{{LANGUE}}": film.langue or "français",
@@ -98,7 +101,8 @@ def _nombre(v, defaut: float, mini: float, maxi: float) -> float:
     return min(maxi, max(mini, x))
 
 
-def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6, duree_max: float = 12
+def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6,
+                  duree_max: float = DUREE_MAX_CONSEILLEE
                    ) -> tuple[Film, list[str]]:
     """Construit un film (personnages, lieux, plans) à partir de la réponse de l'IA.
 
@@ -144,7 +148,7 @@ def film_depuis_ia(reponse: str, base: Film, duree_plan: float = 6, duree_max: f
                     image_prompt=_txt(p.get("image") or p.get("image_prompt")),
                     personnes=_txt(p.get("personnes") or p.get("staging")),
                     mouvement=_txt(p.get("mouvement") or p.get("motion")), camera=_txt(p.get("camera")),
-                    duree=_nombre(p.get("duree"), duree_plan, 2, duree_max),
+                    duree=_nombre(p.get("duree"), min(duree_plan, duree_max), 2, duree_max),
                     enchainer=bool(p.get("enchainer")) and n > 1)
         nom_lieu = _txt(p.get("lieu"))
         if nom_lieu:

@@ -54,6 +54,12 @@ Si Whiteboard Studio est installé, Film Studio reprend ses réglages au premier
 3. Dans l'onglet **4. Production**, cliquez sur **▶ Tout produire**.
 4. **Regarder le film**.
 
+## Plans de 10 secondes et test de vitesse
+
+Un plan dure 10 secondes au plus. Au-delà, une carte de 16 Go manque de mémoire vidéo et la production peut devenir deux fois plus lente. Si les répliques d'un plan durent plus longtemps, il est fait en plusieurs rendus enchaînés.
+
+**Production → Test de vitesse…** chronomètre plusieurs durées sur votre machine et propose le meilleur réglage.
+
 ## Rendu sur Google Colab (A100 ou L4 de Google)
 
 Votre abonnement Google AI (Gemini) inclut des unités de calcul Google Colab chaque mois. Film Studio peut s'en servir pour rendre les images et les vidéos sur une carte graphique de Google au lieu de celle de votre PC. Les voix, Claude, Ollama et le montage restent sur votre PC.

@@ -6,7 +6,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import comfy
+from . import comfy, essai_vitesse
 from .config import LANGUES_TTS, MODELES_TTS, Reglages
 
 ROLES_MULTIPLES = ("graine", "images", "secondes", "fps", "largeur", "hauteur")
@@ -274,7 +274,7 @@ class FenetreReglages(tk.Toplevel):
         ttk.Label(c, text="(pour dessiner les images en local, sans ChatGPT — la ressemblance des personnages "
                           "d'un plan à l'autre est alors moins bonne)", foreground="#555").grid(
             row=7, column=1, columnspan=3, sticky="w")
-        self._ligne(c, 8, "Durée maximale d'un plan (s)", "duree_max_plan", 8, tk.DoubleVar)
+        self._ligne(c, 8, "Durée maximale d'un plan (s, 10 conseillé)", "duree_max_plan", 8, tk.DoubleVar)
         self._ligne(c, 9, "Abandon d'un rendu après (min)", "comfy_delai_minutes", 8, tk.IntVar)
         self._ligne(c, 10, "Vider la mémoire de ComfyUI avant les voix", "comfy_liberer_vram", genre=tk.BooleanVar)
         self._cadre_comfy_local(c, 11)
@@ -504,6 +504,46 @@ class FenetreReglages(tk.Toplevel):
         r.enregistrer()
         self.destroy()
         self.au_retour(r)
+
+
+# ---------------------------------------------------------------------------
+# Test de vitesse
+# ---------------------------------------------------------------------------
+class FenetreTestVitesse(tk.Toplevel):
+    def __init__(self, parent, film, r: Reglages, demarrer):
+        super().__init__(parent)
+        self.title("Test de vitesse")
+        self.transient(parent)
+        self.demarrer = demarrer
+        c = ttk.Frame(self, padding=14)
+        c.pack(fill="both", expand=True)
+        lieu = "sur Google Colab (consomme des unités)" if r.comfy_colab else "sur ce PC"
+        ttk.Label(c, justify="left", wraplength=460, text=(
+            f"Le même plan est rendu à chaque durée cochée, {lieu}, en {film.largeur} × {film.hauteur}, et "
+            "chronométré. Vous saurez jusqu'à quelle durée votre carte graphique reste rapide.\n\n"
+            "Chaque durée demande un rendu complet, plus un rendu court au départ pour charger les modèles : "
+            "comptez plusieurs minutes par durée. Évitez d'utiliser la carte graphique pendant ce temps. "
+            "Votre film n'est pas modifié.")).pack(anchor="w")
+        cases = ttk.Frame(c)
+        cases.pack(anchor="w", pady=10)
+        ttk.Label(cases, text="Durées à tester :").pack(side="left", padx=(0, 6))
+        self.cases = {}
+        for d in essai_vitesse.DUREES_PROPOSEES:
+            self.cases[d] = tk.BooleanVar(self, value=d in essai_vitesse.DUREES_COCHEES)
+            ttk.Checkbutton(cases, text=f"{d} s", variable=self.cases[d]).pack(side="left", padx=4)
+        b = ttk.Frame(c)
+        b.pack(fill="x")
+        ttk.Button(b, text="Lancer le test", command=self._ok).pack(side="right")
+        ttk.Button(b, text="Annuler", command=self.destroy).pack(side="right", padx=6)
+        self.grab_set()
+
+    def _ok(self):
+        durees = [d for d, v in self.cases.items() if v.get()]
+        if len(durees) < 2:
+            messagebox.showinfo("Test de vitesse", "Cochez au moins deux durées à comparer.", parent=self)
+            return
+        self.destroy()
+        self.demarrer(durees)
 
 
 # ---------------------------------------------------------------------------

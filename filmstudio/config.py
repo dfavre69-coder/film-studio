@@ -37,8 +37,13 @@ MOTEURS_IMAGES = {"chatgpt": "ChatGPT (abonnement, via Codex)", "comfyui": "Comf
                   "manuel": "Mes propres images"}
 
 
+VERSION_REGLAGES = 2
+DUREE_MAX_CONSEILLEE = 10.0   # au-delà, une carte de 16 Go déborde sur la mémoire vive (environ 2 fois plus lent)
+
+
 @dataclass
 class Reglages:
+    version_reglages: int = VERSION_REGLAGES
     # --- Choix des moteurs ----------------------------------------------------
     moteur_scenario: str = "claude"        # claude | ollama | manuel
     moteur_images: str = "chatgpt"         # chatgpt | comfyui | manuel
@@ -54,7 +59,7 @@ class Reglages:
     comfy_demarrage_auto: bool = True      # démarre ComfyUI quand un rendu en a besoin
     comfy_options: str = ""                # options de lancement, ex. « --reserve-vram 4 »
     hf_jeton: str = ""                     # jeton Hugging Face (modèles protégés comme LTX-2.5)
-    duree_max_plan: float = 12.0           # secondes ; au-delà, le plan est raccourci (mémoire vidéo)
+    duree_max_plan: float = DUREE_MAX_CONSEILLEE   # secondes par rendu (voir Production → Test de vitesse)
     # --- Rendu sur Google Colab (ComfyUI sur une carte graphique de Google) ------
     comfy_colab: bool = False              # rendre sur Colab au lieu du ComfyUI de ce PC
     colab_gpu: str = "auto"                # auto = A100 si disponible, sinon L4 (voir colab.ORDRES)
@@ -107,7 +112,13 @@ class Reglages:
                 return cls.depuis_whiteboard()
             return cls()
         noms = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in d.items() if k in noms})
+        r = cls(**{k: v for k, v in d.items() if k in noms})
+        if "version_reglages" not in d:
+            # Réglages d'avant la 1.14 (12 s par défaut) : ramenés une seule fois à 10 s. Une valeur plus grande
+            # choisie ensuite dans les Réglages est respectée.
+            r.duree_max_plan = min(r.duree_max_plan, DUREE_MAX_CONSEILLEE)
+            r.duree_plan = min(r.duree_plan, r.duree_max_plan)
+        return r
 
     @classmethod
     def depuis_whiteboard(cls) -> "Reglages":
